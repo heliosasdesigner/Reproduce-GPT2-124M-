@@ -1,0 +1,5 @@
+torch
+transformers
+tiktoken
+streamlit
+pandas

@@ -1,0 +1,17 @@
+# Model weights and checkpoints: never committed (they download at runtime)
+*.safetensors
+*.bin
+*.pt
+*.pth
+*.ckpt
+# Hugging Face cache, if it is ever pointed inside this folder
+.cache/
+hf_cache/
+# Downloaded data (tiny Shakespeare)
+/data/
+# Private notes, transcripts
+private/
+# Python and OS clutter
+__pycache__/
+*.pyc
+.DS_Store

@@ -1,0 +1,347 @@
+"""Let's reproduce GPT-2 (124M), Section 1, as a runnable study app.
+
+Follows Andrej Karpathy's video https://www.youtube.com/watch?v=l8pRSuU81PU and his code https://github.com/karpathy/build-nanogpt.
+Run:  streamlit run app.py
+OpenAI's 124M weights (about 550 MB) download from Hugging Face the first time you press "Load OpenAI's weights";
+tiny Shakespeare (1.1 MB) downloads the first time the Train tab needs it. Neither is stored in this repository.
+"""
+import math
+import pathlib
+import time
+import urllib.request
+
+import pandas as pd
+import streamlit as st
+import torch
+import torch.nn.functional as F
+
+from gpt2_model import GPT, GPTConfig, SIZES, TRANSPOSED, CausalSelfAttention, DataLoaderLite, from_pretrained, generate_topk, n_params
+
+HERE = pathlib.Path(__file__).resolve().parent
+DATA = HERE / "data" / "input.txt"
+SHAKESPEARE_URL = "https://raw.githubusercontent.com/karpathy/char-rnn/master/data/tinyshakespeare/input.txt"
+HF_NAME = "openai-community/gpt2"
+VIDEO = "https://www.youtube.com/watch?v=l8pRSuU81PU"
+PAPER_TABLE = {"gpt2": "117M", "gpt2-medium": "345M", "gpt2-large": "762M", "gpt2-xl": "1542M"}
+
+st.set_page_config(page_title="Reproduce GPT-2 (124M)", layout="wide", initial_sidebar_state="expanded")
+
+
+def chapter(seconds, title):
+    h, m, s = seconds // 3600, seconds // 60 % 60, seconds % 60
+    st.caption(f"▶ [{h}:{m:02d}:{s:02d}]({VIDEO}&t={seconds}s) {title}")
+
+
+@st.cache_resource
+def encoding():
+    import tiktoken
+    return tiktoken.get_encoding("gpt2")
+
+
+@st.cache_resource(show_spinner="Loading OpenAI's GPT-2 (124M): about 550 MB from Hugging Face the first time…")
+def pretrained():
+    from transformers import GPT2LMHeadModel
+    hf = GPT2LMHeadModel.from_pretrained(HF_NAME).eval()
+    return hf, from_pretrained(hf.state_dict()).eval()
+
+
+@st.cache_resource(show_spinner="Building a randomly initialised GPT-2 (124M)…")
+def random_init_state():
+    torch.manual_seed(1337)
+    return GPT(GPTConfig()).state_dict()
+
+
+@st.cache_data(show_spinner="Downloading tiny Shakespeare (1.1 MB)…")
+def shakespeare():
+    if not DATA.exists():
+        DATA.parent.mkdir(exist_ok=True)
+        urllib.request.urlretrieve(SHAKESPEARE_URL, DATA)
+    return DATA.read_text(encoding="utf-8")
+
+
+def random_model(device="cpu"):
+    m = GPT(GPTConfig())
+    m.load_state_dict(random_init_state())  # the same random start every time
+    return m.to(device)
+
+
+@st.cache_resource(show_spinner=False)
+def random_display_model():
+    return random_model().eval()  # shared by the boxes that only read it; training builds fresh copies
+
+
+def weights():
+    """OpenAI's model and ours, or None until the sidebar button has been pressed."""
+    if not st.session_state.get("load"):
+        st.info("This part uses OpenAI's released weights: press **Load OpenAI's weights** in the sidebar.")
+        return None
+    return pretrained()
+
+
+# ---------------------------------------------------------------------------------------------------- sidebar
+with st.sidebar:
+    st.markdown("### Reproduce GPT-2 (124M)")
+    st.caption("Section 1 of the video (0:00 – 1:22:18). Sections 2–4 come as they are studied.")
+    if st.button("Load OpenAI's weights", key="load_btn", disabled=bool(st.session_state.get("load"))):
+        st.session_state["load"] = True
+    st.caption("Loaded ✓" if st.session_state.get("load") else "Not loaded")
+    auto = "cuda" if torch.cuda.is_available() else "mps" if torch.backends.mps.is_available() else "cpu"
+    device = st.selectbox("Training device", ["cpu", auto] if auto != "cpu" else ["cpu"], index=1 if auto != "cpu" else 0, key="device")
+    st.caption(f"PyTorch {torch.__version__} · auto-detected: `{auto}` · comparisons and sampling run on the CPU")
+
+st.title("Let's reproduce GPT-2 (124M)")
+st.markdown(f"Runnable notes for [Karpathy's lecture]({VIDEO}), Section 1: the target, the model, and the first training loop. "
+            "Every number here is computed when you run it. · 第一節：目標、模型、第一個訓練迴圈；每個數字都在你執行時計算。")
+t_target, t_model, t_sample, t_train, t_notes = st.tabs(["1 · Target", "2 · Model", "3 · Sample", "4 · Train", "Study notes · 筆記"])
+
+# ---------------------------------------------------------------------------------------------------- 1 · Target
+with t_target:
+    st.subheader("What “124M” counts · 「124M」數的是甚麼")
+    chapter(0, "intro: Let’s reproduce GPT-2 (124M)")
+    c1, c2 = st.columns([1, 2])
+    size = c1.selectbox("Size", list(SIZES), key="size")
+    tied = c1.checkbox("wte and lm_head share one tensor (GPT-2)", True, key="tied")
+    with torch.device("meta"):  # shapes only: nothing is allocated
+        m = GPT(GPTConfig(tie=tied, **SIZES[size]))
+    groups = {}
+    for k, p in m.named_parameters():
+        name = k.replace("transformer.", "")
+        name = "h.*." + name.split(".", 2)[2] if name.startswith("h.") else name
+        groups.setdefault(name, [list(p.shape), 0])[1] += p.numel()
+    total = n_params(m)
+    c1.metric("parameters", f"{total:,}")
+    c1.caption(f"The paper's table says {PAPER_TABLE[size]}; Karpathy says that table is wrong. "
+               "`n_head` changes nothing here: the heads split the same matrices.")
+    c2.dataframe(pd.DataFrame([dict(tensor=k, shape=" × ".join(map(str, s)), count=n, share=f"{n / total:.1%}") for k, (s, n) in groups.items()]),
+                 hide_index=True, width="stretch", height=420)
+
+    st.subheader("Positions: a learned table · 位置：學出來的表")
+    chapter(219, "exploring the GPT-2 (124M) OpenAI checkpoint")
+    cols = st.multiselect("Columns of wpe (Karpathy plots 150, 200, 250)", list(range(768)), default=[150, 200, 250], key="wpe_cols")
+    pos = torch.arange(1024, dtype=torch.float64)
+    fixed = pd.DataFrame({f"channel {c}": (torch.sin if c % 2 == 0 else torch.cos)(pos / 10000 ** (2 * (c // 2) / 768)).numpy() for c in cols})
+    l, r = st.columns(2)
+    l.caption("2017 Transformer: fixed sine and cosine waves · 固定的正弦／餘弦")
+    l.line_chart(fixed, height=220)
+    r.caption("GPT-2 after training: OpenAI's learned wpe · 訓練後學出的 wpe")
+    w = weights()
+    if w and cols:
+        wpe = w[0].state_dict()["transformer.wpe.weight"]
+        r.line_chart(pd.DataFrame({f"channel {c}": wpe[:, c].numpy() for c in cols}), height=220)
+
+        def lag1(v):
+            v = v - v.mean()
+            return float((v[1:] * v[:-1]).sum() / (v * v).sum())
+        noise = torch.randn(1024, generator=torch.Generator().manual_seed(0)) * 0.01
+        r.caption(f"std of these columns: {', '.join(f'{wpe[:, c].std():.4f}' for c in cols)} (OpenAI started them at 0.01) · "
+                  f"neighbour correlation: {', '.join(f'{lag1(wpe[:, c]):.2f}' for c in cols)} (random noise: {lag1(noise):.2f}). "
+                  "Training added structure, not size.")
+
+# ---------------------------------------------------------------------------------------------------- 2 · Model
+with t_model:
+    st.subheader("Decoder only, LayerNorm first · 只有 decoder，LayerNorm 放前面")
+    chapter(827, "SECTION 1: implementing the GPT-2 nn.Module")
+    st.code("x = x + self.attn(self.ln_1(x))   # communicate: tokens read from earlier tokens\n"
+            "x = x + self.mlp(self.ln_2(x))    # think: each position on its own", language="python")
+    st.caption("In this pre-norm order the residual stream is only ever added to, so the gradient from the loss reaches the token "
+               "embedding through additions and one LayerNorm (ln_f). The 2017 post-norm order would put 2 × n_layer LayerNorms on that path.")
+
+    st.subheader("GELU, in the tanh form GPT-2 used")
+    xs = torch.linspace(-4, 4, 401, dtype=torch.float64)
+    g = pd.DataFrame({"x": xs.numpy(), "ReLU": F.relu(xs).numpy(), "GELU exact": F.gelu(xs).numpy(), "GELU tanh": F.gelu(xs, approximate="tanh").numpy()}).set_index("x")
+    st.line_chart(g, height=220)
+    grid = torch.arange(-6000, 6001, dtype=torch.float64) / 1000
+    d = (F.gelu(grid, approximate="tanh") - F.gelu(grid)).abs()
+    x1 = torch.tensor(-1.0, dtype=torch.float64, requires_grad=True)
+    F.gelu(x1, approximate="tanh").backward()
+    st.caption(f"Largest gap between the tanh form and the exact one: {d.max():.6f} at x = ±{abs(grid[d.argmax()]):.2f}. "
+               f"Slope at x = −1: ReLU 0, GELU {x1.grad.item():.3f}, so a gradient still flows.")
+
+    st.subheader("All heads in one module · 所有頭放在一個模組")
+    c = st.columns(4)
+    B = c[0].number_input("B", 1, 16, 5, key="att_B")
+    T = c[1].number_input("T", 1, 256, 8, key="att_T")
+    nh = c[2].number_input("n_head", 1, 64, 12, key="att_nh")
+    C = c[3].number_input("n_embd", 8, 1536, 768, step=8, key="att_C")
+    if C % nh:
+        st.error(f"n_embd {C} is not divisible by n_head {nh}: the module's assert stops here.")
+    else:
+        torch.manual_seed(0)
+        att, shapes = CausalSelfAttention(GPTConfig(n_head=int(nh), n_embd=int(C), block_size=max(int(T), 8))), []
+        x = torch.randn(int(B), int(T), int(C))
+        with torch.no_grad():
+            y = att(x, shapes)
+            q, k, v = att.c_attn(x).split(int(C), dim=2)
+            hs, heads = int(C) // int(nh), []
+            for h in range(int(nh)):  # Let's build GPT's way: one head at a time, then concatenate
+                s = slice(hs * h, hs * (h + 1))
+                a = (q[..., s] @ k[..., s].transpose(-2, -1)) / math.sqrt(hs)
+                a = a.masked_fill(torch.tril(torch.ones(int(T), int(T))) == 0, float("-inf")).softmax(-1)
+                heads.append(a @ v[..., s])
+            y2 = att.c_proj(torch.cat(heads, dim=-1))
+        st.dataframe(pd.DataFrame([dict(line=n, shape=tuple(s), numbers=math.prod(s)) for n, s in shapes]), hide_index=True)
+        st.caption(f"Batched heads against one head at a time, same weights: largest difference {(y - y2).abs().max():.1e}.")
+
+    st.subheader("Load OpenAI's weights by name · 按名字載入")
+    chapter(1688, "loading the huggingface/GPT-2 parameters")
+    from transformers import GPT2Config, GPT2LMHeadModel
+    with torch.device("meta"):
+        sd_shapes = GPT2LMHeadModel(GPT2Config()).state_dict()
+    blk = st.slider("block", 0, 11, 0, key="blk")
+    keys = [k for k in sd_shapes if not k.endswith(".attn.bias") and not k.endswith(".attn.masked_bias")]
+    st.dataframe(pd.DataFrame([dict(key=k, hugging_face=tuple(sd_shapes[k].shape), transpose=any(k.endswith(t) for t in TRANSPOSED))
+                               for k in keys if not k.startswith("transformer.h.") or k.startswith(f"transformer.h.{blk}.")]), hide_index=True, width="stretch")
+    st.caption(f"{len(keys)} named weights; {sum(any(k.endswith(t) for t in TRANSPOSED) for k in keys)} were stored by OpenAI as Conv1D (in, out) "
+               "and need .t() for nn.Linear (out, in).")
+    w = weights()
+    if w:
+        hf, ours = w
+        prompt = st.text_input("Prompt", "Hello, I'm a language model,", key="prompt_cmp")
+        ids = torch.tensor([encoding().encode(prompt)])
+        with torch.no_grad():
+            diff = (ours(ids)[0] - hf(ids).logits).abs().max().item()
+        st.metric("largest logit difference, ours vs Hugging Face", f"{diff:.2e}")
+        st.caption("Float32 rounding only: every tensor landed in the right place.")
+
+# ---------------------------------------------------------------------------------------------------- 3 · Sample
+with t_sample:
+    st.subheader("Top-k sampling · 前 k 取樣")
+    chapter(2011, "sampling init, prefix tokens, tokenization")
+    prompt = st.text_input("Prompt", "Hello, I'm a language model,", key="prompt_s")
+    ids = torch.tensor([encoding().encode(prompt)])
+    st.dataframe(pd.DataFrame([dict(position=i, id=t, piece=repr(encoding().decode([t]))) for i, t in enumerate(ids[0].tolist())]), hide_index=True)
+    w = weights()
+    if w:
+        ours = w[1]
+        k = st.slider("k", 1, 200, 50, key="k")
+        with torch.no_grad():
+            probs = F.softmax(ours(ids)[0][0, -1].double(), dim=-1)
+        top_p, top_i = torch.topk(probs, k)
+        st.caption(f"The top {k} hold {top_p.sum():.1%} of the probability; renormalised, the first one goes from {top_p[0]:.1%} to {top_p[0] / top_p.sum():.1%}.")
+        st.dataframe(pd.DataFrame([dict(token=repr(encoding().decode([i])), id=i, p=f"{p:.2%}", p_after=f"{p / top_p.sum():.2%}")
+                                   for p, i in zip(top_p[:15].tolist(), top_i[:15].tolist())]), hide_index=True)
+        chapter(2222, "sampling loop")
+        c = st.columns(3)
+        n = c[0].number_input("sequences", 1, 5, 5, key="n")
+        length = c[1].number_input("total length", ids.shape[1] + 1, 100, max(30, ids.shape[1] + 1), key="len")
+        seed = c[2].number_input("seed", 0, 10_000, 42, key="seed")
+        if st.button("Generate", key="gen"):
+            out = generate_topk(ours, ids.repeat(int(n), 1), max_length=int(length), top_k=k, seed=int(seed))
+            for row in out.tolist():
+                st.text("> " + encoding().decode(row))
+    chapter(2507, "sample, auto-detect the device")
+    if st.button("Sample from a random (untrained) model", key="gen_rand"):
+        t0 = time.time()
+        out = generate_topk(random_display_model(), ids.repeat(2, 1), max_length=ids.shape[1] + 20, top_k=50, seed=42)
+        st.caption(f"{time.time() - t0:.2f} s on the CPU")
+        for row in out.tolist():
+            st.text("> " + encoding().decode(row))
+
+# ---------------------------------------------------------------------------------------------------- 4 · Train
+with t_train:
+    st.subheader("Batches: x and y from B·T + 1 tokens · 批次")
+    chapter(2750, "let’s train: data batches (B,T) → logits (B,T,C)")
+    if not st.session_state.get("shakes"):
+        st.info("The Train tab uses tiny Shakespeare (1.1 MB, from Karpathy's char-rnn repository).")
+        if st.button("Get tiny Shakespeare", key="shakes_btn"):
+            st.session_state["shakes"] = True
+            st.rerun()
+    else:
+        text = shakespeare()
+        tokens = torch.tensor(encoding().encode(text))
+        c = st.columns(4)
+        c[0].metric("characters", f"{len(text):,}")
+        c[1].metric("lines", f"{text.count(chr(10)):,}")
+        c[2].metric("GPT-2 tokens", f"{len(tokens):,}")
+        c[3].metric("characters per token", f"{len(text) / len(tokens):.2f}")
+        c = st.columns(2)
+        B = c[0].number_input("B", 1, 8, 4, key="bB")
+        T = c[1].number_input("T", 1, 16, 6, key="bT")
+        buf = tokens[: B * T + 1]
+        l, r = st.columns(2)
+        l.caption("x = buf[:-1].view(B, T)")
+        l.dataframe(pd.DataFrame(buf[:-1].view(B, T).tolist()), hide_index=True)
+        r.caption("y = buf[1:].view(B, T): each target is the next token")
+        r.dataframe(pd.DataFrame(buf[1:].view(B, T).tolist()), hide_index=True)
+
+        st.subheader("The loss at the start, then the first training steps · 起始損失與頭幾步")
+        chapter(3173, "cross entropy loss")
+        st.caption(f"If every token were equally likely, the loss would be −ln(1/50257) = {math.log(50257):.4f}.")
+        c = st.columns(2)
+        steps = c[0].slider("steps", 1, 50, 20, key="steps")
+        if c[1].button(f"Train on {device}: one batch, then fresh batches", key="train_btn"):
+            curves, ms = {}, {}
+            for name, fresh in [("same batch (overfit)", False), ("fresh batches (DataLoaderLite)", True)]:
+                torch.manual_seed(1337)
+                model = random_model(device)
+                opt = torch.optim.AdamW(model.parameters(), lr=3e-4)
+                loader = DataLoaderLite(tokens, 4, 32)
+                x, y = loader.next_batch()
+                losses, t0 = [], time.time()
+                for i in range(steps):
+                    if fresh and i:
+                        x, y = loader.next_batch()
+                    opt.zero_grad()
+                    _, loss = model(x.to(device), y.to(device))
+                    loss.backward()
+                    opt.step()
+                    losses.append(loss.item())  # .item() waits for the device, so the timing is honest
+                curves[name], ms[name] = losses, 1000 * (time.time() - t0) / steps
+            st.line_chart(pd.DataFrame(curves), height=260)
+            st.caption(" · ".join(f"{k}: {v[0]:.2f} → {v[-1]:.2f}, {ms[k]:.0f} ms/step" for k, v in curves.items()) + " (B = 4, T = 32, AdamW lr 3e-4)")
+            w = weights() if st.session_state.get("load") else None
+            if w:
+                x, y = DataLoaderLite(tokens, 4, 32).next_batch()
+                with torch.no_grad():
+                    st.caption(f"OpenAI's trained GPT-2 on the same first batch: {w[1](x, y)[1].item():.2f}")
+        chapter(3720, "data loader lite")
+        st.caption(f"One epoch with B = 4, T = 32: ⌊{len(tokens):,} / 128⌋ = {len(tokens) // 128:,} batches.")
+
+    st.subheader("wte and lm_head: one tensor · 權重共用")
+    chapter(3974, "parameter sharing wte and lm_head")
+    rm = random_display_model()
+    untied = n_params(rm) + rm.lm_head.weight.numel()
+    st.caption(f"Our model: same tensor = {rm.transformer.wte.weight.data_ptr() == rm.lm_head.weight.data_ptr()}; "
+               f"{n_params(rm):,} parameters tied against {untied:,} untied, saving {untied - n_params(rm):,} ({(untied - n_params(rm)) / n_params(rm):.1%}). "
+               "The classifier's multiplication still happens, so tying saves memory, not arithmetic.")
+    w = weights() if st.session_state.get("load") else None
+    if w:
+        sd = w[0].state_dict()
+        st.caption(f"OpenAI's checkpoint: wte equals lm_head element for element = {torch.equal(sd['transformer.wte.weight'], sd['lm_head.weight'])}.")
+
+    st.subheader("Initialisation: std 0.02, and 1/√(2·n_layer) on the residual layers · 初始化")
+    chapter(4427, "model initialization: std 0.02, residual init")
+    h0 = rm.transformer.h[0]
+    st.dataframe(pd.DataFrame([dict(tensor=n, measured_std=f"{t.std():.5f}", intended=f"{s:.5f}") for n, t, s in [
+        ("wte", rm.transformer.wte.weight, 0.02), ("h.0.attn.c_attn", h0.attn.c_attn.weight, 0.02),
+        ("h.0.attn.c_proj", h0.attn.c_proj.weight, 0.02 * 24 ** -0.5), ("h.0.mlp.c_proj", h0.mlp.c_proj.weight, 0.02 * 24 ** -0.5)]]), hide_index=True)
+    n_add = st.slider("additions to a 768-wide stream", 1, 400, 100, key="n_add")
+    gen = torch.Generator().manual_seed(42)
+    plain, scaled = torch.zeros(768), torch.zeros(768)
+    for _ in range(n_add):
+        r = torch.randn(768, generator=gen)
+        plain += r
+        scaled += n_add ** -0.5 * r
+    st.caption(f"After {n_add} additions of N(0, 1): std {plain.std():.2f} (√n = {n_add ** 0.5:.2f}); "
+               f"with each scaled by n^−0.5 first: {scaled.std():.2f}. GPT-2 has n = 2 × 12 = 24.")
+
+# ---------------------------------------------------------------------------------------------------- Study notes
+with t_notes:
+    st.subheader("Study notes · 學習筆記 (Section 1)")
+    st.markdown("""
+| Step | Note | 筆記 |
+|---|---|---|
+| What 124M counts | Five settings fix the size: 12 layers, 12 heads, 768 channels, 50,257 tokens, 1,024 positions. Counted once, the shared wte/lm_head tensor makes 124,439,808. The paper's 117M is wrong. | 五個設定決定大小；共用的 wte/lm_head 只數一次，共 124,439,808。論文的 117M 是錯的。 |
+| Learned positions | GPT-2 learns a 1024 × 768 position table. Trained columns are no bigger than their starting noise, but neighbouring positions now move together: wave-like, jagged. | GPT-2 學一張 1024 × 768 的位置表。訓練後的列不比起始雜訊大，但相鄰位置一起變化：像波，呈鋸齒。 |
+| Decoder only, pre-norm | No encoder, no cross-attention. LayerNorm before attention and the MLP, plus ln_f before lm_head, keeps the residual stream clean for the gradient. | 沒有 encoder 和 cross-attention。LayerNorm 放在 attention 和 MLP 之前，lm_head 前再加 ln_f，令殘差流對梯度保持乾淨。 |
+| MLP and GELU | 768 → 3072 → 768 with GELU's tanh form, a historical choice kept for exactness. GELU keeps a slope below zero; ReLU does not. | 768 → 3072 → 768，用 tanh 版 GELU（歷史遺留，為求一致而保留）。GELU 在零以下仍有斜率，ReLU 沒有。 |
+| All heads at once | c_attn makes q, k, v for all heads; heads become a batch dimension; the transpose back is the concatenation. | c_attn 一次算出所有頭的 q、k、v；頭變成批次維度；轉置回去就是拼接。 |
+| Loading by name | Same names as Hugging Face; four Conv1D weight kinds per block are transposed. Our logits then match Hugging Face's. | 名字與 Hugging Face 相同；每個 block 四種 Conv1D 權重要轉置。之後我們的 logits 與 Hugging Face 一致。 |
+| Top-k sampling | Keep the 50 most likely next tokens, renormalise, draw one, append, repeat. | 保留最可能的 50 個 token，重新正規化，抽一個，接上，重複。 |
+| Batches | From B·T + 1 tokens: x is all but the last, y all but the first. | 由 B·T + 1 個 token：x 去掉最後一個，y 去掉第一個。 |
+| Loss at the start | About ln 50257 ≈ 10.82: the random model is unsure, not confidently wrong. Overfitting one batch proves the loop can learn. | 約 ln 50257 ≈ 10.82：隨機模型是不確定，不是自信地錯。過擬合一個批次證明迴圈學得到東西。 |
+| Weight tying | wte and lm_head are one tensor: about 31% fewer parameters, the same arithmetic. | wte 與 lm_head 是同一個張量：參數少約 31%，計算不變。 |
+| Initialisation | std 0.02; the two c_proj layers per block get 0.02 / √24 because each block adds to the stream twice. | 標準差 0.02；每個 block 的兩個 c_proj 用 0.02 / √24，因為每個 block 向殘差流加兩次。 |
+""")
+    st.markdown("**Your questions · 你的問題**: none yet; they are added here as you study. · 暫時未有，學習時會加入。")
+    st.markdown("**Not yet covered · 尚未涵蓋**: Section 2 (making it fast), Section 3 (training like GPT-3), Section 4 (results).")
