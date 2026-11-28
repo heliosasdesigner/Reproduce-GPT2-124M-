@@ -682,5 +682,14 @@ The width inside the MLP: `c_fc` widens each 768-number vector to 4 × 768 = 3,0
 comes from the 2017 Transformer (512 → 2,048 → 512). So OpenAI stores `c_fc` as (768, 3072), in-by-out, while our `nn.Linear(768, 3072).weight` is
 (3072, 768): one of the four kinds of weight that get `.t()` before copying.
 MLP 內部的寬度：`c_fc` 把 768 加寬到 4 × 768 = 3,072，做 GELU，再由 `c_proj` 收回 768。4 倍來自 2017 年的 Transformer。所以 `c_fc` 要先轉置才能複製。
+
+**10. `forward` creates the model and is the GPT-2 architecture? The input is (B, T), and the output has one more dimension: an index, or the context size?** ([video 31:08]({VIDEO}&t=1868s))
+Two corrections. `forward` creates nothing: `GPT(config)`, or `from_pretrained`, runs `__init__` once, and that builds every part (`wte`, `wpe`, the 12 blocks,
+`ln_f`, `lm_head`). `forward` is the route the data takes through them; `model(idx)` runs it. `__init__` is the parts, `forward` the wiring. And the extra
+dimension is the vocabulary. The input `idx` is (B, T) token ids, T at most 1,024; T is the context and stays T. The output `logits` is (B, T, 50,257): at every
+position, one score for every possible next token, which a softmax turns into probabilities. Each position predicts its own next token, so one forward pass
+gives B × T predictions; `idx` (5, 8) gives logits (5, 8, 50,257).
+有兩點要更正。`forward` 不建立任何東西：`__init__` 造好所有部件，`forward` 是數據流過它們的路線；`__init__` 是零件，`forward` 是接線。多出來的維度是詞彙表：
+`logits` 是 (B, T, 50,257)，每個位置對每一個可能的下一個 token 給一個分數；T 是上下文，輸出時仍是 T。每個位置都預測自己的下一個 token。
 """)
     st.markdown("**Not yet covered · 尚未涵蓋**: Section 2 (making it fast), Section 3 (training like GPT-3), Section 4 (results).")
