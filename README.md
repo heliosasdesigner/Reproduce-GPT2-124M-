@@ -11,7 +11,7 @@ So far it covers Section 1 of the video (0:00 – 1:22:18). Sections 2 to 4 will
 | Tab | What you can do |
 |---|---|
 | 1 · Target | Count GPT-2's parameters, tensor by tensor, for all four sizes, and set them against the paper's Table 2 and OpenAI's later correction. Meet the second paper Karpathy uses, GPT-3's, whose GPT-3 Small is the same model with a longer context. See the finish line, the validation loss to beat, and time how long one 10B-token pass would take on your machine. Compare the 2017 fixed position waves with GPT-2's learned position table. |
-| 2 · Model | See the pre-norm block, GELU's tanh form against the exact one, and the shapes through attention for any B, T and number of heads. Load OpenAI's weights by name, with the Conv1D transposes, and compare our logits with Hugging Face's. |
+| 2 · Model | Compare the 2017 Transformer with GPT-2, drawn side by side: what was removed, moved and added, and how the GPT class mirrors it. See the pre-norm block, GELU's tanh form against the exact one, and the shapes through attention for any B, T and number of heads. Load OpenAI's weights by name, with the Conv1D transposes, and compare our logits with Hugging Face's. |
 | 3 · Sample | See the prompt's tokens and the real next-token probabilities, then use top-k sampling from OpenAI's model and from an untrained one. |
 | 4 · Train | Make batches from tiny Shakespeare. Check the loss at the start against ln 50257, overfit one batch, train on fresh batches (DataLoaderLite), check weight tying, and look at the std 0.02 init and the residual scaling. |
 | Study notes | One line per step, in English and Traditional Chinese. |

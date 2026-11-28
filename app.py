@@ -30,6 +30,8 @@ GPT3_SMALL = {"params": "125M", "n_layer": 12, "n_embd": 768, "n_head": 12, "bat
 OPENAI_NAME = {"gpt2": "124M", "gpt2-medium": "355M", "gpt2-large": "774M", "gpt2-xl": "1558M"}  # openai/gpt-2's download_model.py
 GPT1_VOCAB = 40478  # GPT-1's vocabulary (Hugging Face's openai-gpt config)
 # Read off the video's screen, not measured here: losses on FineWeb-Edu's validation text (3:43:05), one pass of ~10B tokens
+# The 2017 Transformer (redrawn after Figure 1 of Vaswani et al.) and GPT-2, drawn by the study page's arch_svg.py
+ARCH = {k: (HERE / "diagrams" / f"arch-{k}.svg").read_text() for k in ("2017", "gpt2")}
 FINISH = {"gpt2": 3.2924, "run_10b": 3.0726, "run_40b": 2.9478, "steps": 19_073, "tokens_per_step": 524_288}
 
 st.set_page_config(page_title="Reproduce GPT-2 (124M)", layout="wide", initial_sidebar_state="expanded")
@@ -219,8 +221,57 @@ with t_target:
 
 # ---------------------------------------------------------------------------------------------------- 2 · Model
 with t_model:
-    st.subheader("Decoder only, LayerNorm first · 只有 decoder，LayerNorm 放前面")
+    st.subheader("From the 2017 Transformer to GPT-2 · 由 2017 年的 Transformer 到 GPT-2")
     chapter(827, "SECTION 1: implementing the GPT-2 nn.Module")
+    l, r = st.columns(2)
+    l.caption("**2017 Transformer**, redrawn after Figure 1 of [Attention Is All You Need](https://arxiv.org/abs/1706.03762) "
+              "(Vaswani et al., 2017, page 3; its first page permits reproducing its figures in scholarly work with attribution). "
+              "Dashed: removed in GPT-2. · 按原論文圖 1 重畫；虛線：GPT-2 刪去的部分。")
+    l.image(ARCH["2017"], width="stretch")
+    r.caption("**GPT-2 (124M)**. The numbered badges are its changes, listed below. · 編號標記是它的改動，見下。")
+    r.image(ARCH["gpt2"], width="stretch")
+    st.markdown("""
+1. **Removed: the encoder.** The 2017 model translated: the encoder read the source sentence. GPT-2 only continues one text. · **刪去 encoder**：GPT-2 只接續一段文字。
+2. **Removed: cross-attention**, the decoder's attention over the encoder's output. Each GPT-2 block keeps two sublayers: masked self-attention and the MLP. · **刪去 cross-attention**：每個 block 只剩遮罩自注意力和 MLP。
+3. **Moved: the LayerNorm, not the Add.** 2017: `LayerNorm(x + Sublayer(x))`. GPT-2: `x + Sublayer(LayerNorm(x))`, with the norm at the input of each sublayer inside the block (`ln_1`, `ln_2`). The residual stream itself is never normalised. · **搬位置的是 LayerNorm，不是 Add**：正規化搬到 block 內每個子層的輸入處。
+4. **Added: `ln_f`**, one more LayerNorm after the last block, before the classifier. · **新增 `ln_f`**：最後一個 block 之後的 LayerNorm。
+5. **Changed: positions** are a learned table, `wpe`, not fixed sinusoids (the 2017 paper found learned ones nearly as good, Table 3, row E). · **位置**改為學出來的表 `wpe`。
+6. **Changed: the MLP** uses GELU instead of ReLU, and is 3,072 wide instead of 2,048. Sizes: 12 blocks × 768 channels × 12 heads, against the 2017 base model's 6 × 512 × 8. · **MLP** 用 GELU 代替 ReLU。
+
+**Unchanged:** masked self-attention, the feed-forward network in every block, the residual Add, and the classifier sharing its weights with the token table (2017, section 3.4). · **不變**：遮罩自注意力、前饋網絡、殘差 Add、分類器與 token 表共用權重。
+""")
+    st.markdown("**The class mirrors the right-hand diagram.** `self.transformer` is an `nn.ModuleDict` (parts reached by name); `h` is an "
+                "`nn.ModuleList` (blocks reached by number, so the weights are named `transformer.h.0.…` to `transformer.h.11.…`). "
+                "Hugging Face's names exactly, which is what lets OpenAI's weights load by name. · 類別由下而上對應右圖；名字與 Hugging Face 完全相同，才能按名字載入權重。")
+    st.code("""class GPT(nn.Module):
+    def __init__(self, config):
+        super().__init__()
+        self.config = config
+        self.transformer = nn.ModuleDict(dict(
+            wte = nn.Embedding(config.vocab_size, config.n_embd),  # token table, 50,257 x 768
+            wpe = nn.Embedding(config.block_size, config.n_embd),  # position table, 1,024 x 768 (5)
+            h = nn.ModuleList([Block(config) for _ in range(config.n_layer)]),  # h[0] ... h[11]
+            ln_f = nn.LayerNorm(config.n_embd),                    # the extra LayerNorm (4)
+        ))
+        self.lm_head = nn.Linear(config.n_embd, config.vocab_size, bias=False)  # 768 -> 50,257
+
+class Block(nn.Module):
+    def forward(self, x):
+        x = x + self.attn(self.ln_1(x))  # LayerNorm first (3), then attention, then Add
+        x = x + self.mlp(self.ln_2(x))   # the same around the MLP (6)
+        return x""", language="python")
+    with torch.device("meta"):  # shapes only
+        sd_meta = GPT(GPTConfig()).state_dict()
+    parts = [("Token embedding", "transformer.wte."), ("Position table (5)", "transformer.wpe."), ("Block 0: LayerNorm (3)", "transformer.h.0.ln_1."),
+             ("Block 0: masked self-attention", "transformer.h.0.attn.c_"), ("Block 0: LayerNorm (3)", "transformer.h.0.ln_2."),
+             ("Block 0: MLP (6)", "transformer.h.0.mlp."), ("Final LayerNorm (4)", "transformer.ln_f."), ("Classifier", "lm_head.")]
+    st.dataframe(pd.DataFrame([dict(part=name, tensors="; ".join(f"{k.replace('transformer.', '').replace('h.0.', '')} {tuple(v.shape)}" for k, v in sd_meta.items()
+                                                                if k.startswith(pre)))
+                               for name, pre in parts]), hide_index=True, width="stretch")
+    st.caption("Our module's tensors for each box (blocks 1 to 11 repeat block 0). The attention's `attn.bias` is a mask buffer, not a weight, "
+               "so it is left out. · 每個方框對應的張量（block 1 至 11 與 block 0 相同）。")
+
+    st.subheader("Decoder only, LayerNorm first · 只有 decoder，LayerNorm 放前面")
     st.code("x = x + self.attn(self.ln_1(x))   # communicate: tokens read from earlier tokens\n"
             "x = x + self.mlp(self.ln_2(x))    # think: each position on its own", language="python")
     st.caption("In this pre-norm order the residual stream is only ever added to, so the gradient from the loss reaches the token "
@@ -452,5 +503,12 @@ from 7:56 is that the trained table turns wave-like on its own: the neighbour co
 768 個由不同頻率的正弦、餘弦波得出的有界數值：每個位置都獨一無二，多種頻率也令兩個位置的距離容易讀出。**GPT-2 不用正弦或餘弦。**
 它的 `wpe` 是一張普通的、學出來的表（1024 × 768），由隨機雜訊開始，像其他權重一樣訓練。Karpathy 由 7:56 起展示的是：訓練後的表
 自己變得像波；目標分頁的「相鄰相關」量度的正是這一點。
+
+**4. Did GPT-2 move the Add & Norm layer to before the block?** ([video 14:29]({VIDEO}&t=869s))
+Close, with two corrections. Only the Norm moves; the Add stays after each sublayer. And it moves inside the block, to the input of each of
+its two sublayers: `ln_1` before attention, `ln_2` before the MLP, so a block computes `x = x + attn(ln_1(x))`, then `x = x + mlp(ln_2(x))`.
+Separately, one extra LayerNorm, `ln_f`, comes after the last block. (Model tab, first section.)
+接近，但有兩點要更正。搬走的只是 Norm，Add 仍在每個子層之後；而且它搬到 block 之內、兩個子層各自的輸入處：注意力前是 `ln_1`，
+MLP 前是 `ln_2`。另外，最後一個 block 之後多加一個 LayerNorm：`ln_f`。（模型分頁第一部分。）
 """)
     st.markdown("**Not yet covered · 尚未涵蓋**: Section 2 (making it fast), Section 3 (training like GPT-3), Section 4 (results).")
