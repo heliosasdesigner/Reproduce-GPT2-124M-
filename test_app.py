@@ -52,6 +52,15 @@ for printed, guess, true in paper[["paper, Table 2", "with GPT-1's 40,478 tokens
 # GPT-3 Small: the same class with GPT-3's 2,048-token context must round to Table 2.1's 125M (control: 1,024 does not)
 n3 = int(next(m.value for m in at.metric if m.label.startswith("our class with a 2,048")).replace(",", ""))
 assert round(n3 / 1e6) == 125 and round(124_439_808 / 1e6) != 125, n3
+# The gradient on its way down: GPT-2's residual path alone passes the top gradient unchanged; the 2017 path does not (control)
+at.button(key="flow_btn").click().run()
+assert not at.exception, at.exception
+flow = next(d.value for d in at.dataframe if "GPT-2, path only: size vs top" in d.value.columns)
+assert set(flow["GPT-2, path only: size vs top"]) == {"×1.000"} and set(flow["GPT-2, path only: cosine"]) == {"1.000"}, flow
+assert flow["2017, path only: size vs top"].iloc[-1] != "×1.000", flow  # the embeddings row
+# Communicate, then think: attention reaches back (36 pairs for 8 tokens), the MLP stays on the diagonal (8)
+deps = [d.value for d in at.dataframe if d.value.shape == (8, 8)]
+assert [int((d == "■").to_numpy().sum()) for d in deps] == [36, 8], [int((d == "■").to_numpy().sum()) for d in deps]
 at.button(key="speed_btn").click().run()
 assert not at.exception, at.exception
 tok_s = float(next(m.value for m in at.metric if m.label.startswith("tokens per second")).replace(",", ""))

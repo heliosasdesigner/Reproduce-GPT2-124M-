@@ -15,7 +15,7 @@ import streamlit as st
 import torch
 import torch.nn.functional as F
 
-from gpt2_model import GPT, GPTConfig, SIZES, TRANSPOSED, CausalSelfAttention, DataLoaderLite, from_pretrained, generate_topk, hf_gpt2, n_params
+from gpt2_model import GPT, GPTConfig, SIZES, TRANSPOSED, Block, CausalSelfAttention, DataLoaderLite, from_pretrained, generate_topk, hf_gpt2, n_params
 
 HERE = pathlib.Path(__file__).resolve().parent
 DATA = HERE / "data" / "input.txt"
@@ -271,11 +271,90 @@ class Block(nn.Module):
     st.caption("Our module's tensors for each box (blocks 1 to 11 repeat block 0). The attention's `attn.bias` is a mask buffer, not a weight, "
                "so it is left out. · 每個方框對應的張量（block 1 至 11 與 block 0 相同）。")
 
-    st.subheader("Decoder only, LayerNorm first · 只有 decoder，LayerNorm 放前面")
-    st.code("x = x + self.attn(self.ln_1(x))   # communicate: tokens read from earlier tokens\n"
-            "x = x + self.mlp(self.ln_2(x))    # think: each position on its own", language="python")
-    st.caption("In this pre-norm order the residual stream is only ever added to, so the gradient from the loss reaches the token "
-               "embedding through additions and one LayerNorm (ln_f). The 2017 post-norm order would put 2 × n_layer LayerNorms on that path.")
+    st.subheader("LayerNorm first: a clean path for the gradient · LayerNorm 放前面：讓梯度有一條乾淨的路")
+    st.markdown("""
+- **An addition copies the gradient.** From micrograd: `a + b` has local derivative 1 for both inputs, so `+` hands the incoming
+  gradient to each input unchanged. For `y = x + f(x)`: gradient at `x` = gradient at `y` (straight through) + gradient at `y` × `f′(x)` (through the branch).
+- **GPT-2: additions only.** From `wte + wpe` up to `ln_f` the stream is `x → x + attn(ln_1(x)) → x + mlp(ln_2(x))`, twelve times, so the gradient at
+  the top is copied straight down to the embeddings; the blocks add their own terms on the side.
+- **2017: a LayerNorm in the way.** `x = LN(x + f(x))` puts 24 LayerNorms on the stream for 12 layers. Each one rescales the gradient and turns it.
+- 加法會原樣複製梯度；GPT-2 的殘差流只有加法，所以頂部的梯度直接複製到 embedding，各 block 在旁邊加上自己的一項；2017 年的次序在路上放了 24 個 LayerNorm，每個都會縮放並轉動梯度。
+""")
+    st.code("x = x + self.attn(self.ln_1(x))   # GPT-2: the stream x is only ever added to\n"
+            "x = x + self.mlp(self.ln_2(x))\n"
+            "# 2017: x = self.ln_1(x + self.attn(x)); x = self.ln_2(x + self.mlp(x))", language="python")
+    if st.button("Measure the gradient on its way down: 12 layers, random weights and tokens, CPU", key="flow_btn"):
+        def gradient_down(model, ids, post, highway):
+            x, xs = model.transformer.wte(ids[:, :-1]) + model.transformer.wpe(torch.arange(ids.shape[1] - 1)), []
+            for b in model.transformer.h:
+                x.retain_grad(); xs.append(x)
+                d = x.detach() if highway else x  # highway: cut the branches, so the gradient can only use the residual path
+                x = b.ln_1(x + b.attn(d)) if post else x + b.attn(b.ln_1(d))
+                d = x.detach() if highway else x
+                x = b.ln_2(x + b.mlp(d)) if post else x + b.mlp(b.ln_2(d))
+            x.retain_grad(); xs.append(x)
+            logits = model.lm_head(x if post else model.transformer.ln_f(x))
+            F.cross_entropy(logits.reshape(-1, logits.size(-1)), ids[:, 1:].reshape(-1)).backward()
+            g = [t.grad.flatten() for t in xs]
+            return [v.norm().item() / g[-1].norm().item() for v in g], [F.cosine_similarity(v, g[-1], dim=0).item() for v in g]
+        with st.spinner("Four backward passes through 124M parameters…"):
+            m, ids = random_model("cpu"), torch.randint(0, 50257, (4, 33), generator=torch.Generator().manual_seed(0))
+            runs = {name: gradient_down(m, ids, post, hw) for name, post, hw in
+                    [("2017, path only", True, True), ("GPT-2, path only", False, True), ("GPT-2, with the blocks", False, False)]}
+        n = len(runs["2017, path only"][0])
+        names = ["embeddings"] + [f"block {i + 1} input" for i in range(1, n - 1)] + ["top"]
+        flow = pd.DataFrame({"where": names, **{f"{k}: size vs top": [f"×{v:.3f}" for v in r] for k, (r, _) in runs.items()},
+                             **{f"{k}: cosine": [f"{v:.3f}" for v in c] for k, (_, c) in runs.items()}}).iloc[::-1]
+        st.dataframe(flow, hide_index=True, width="stretch")
+        st.caption("Read from the top down. With the branches cut, GPT-2's gradient arrives everywhere as the same vector (×1.000, cosine 1.000); "
+                   "the 2017 one is turned at every LayerNorm and rescaled at the embeddings. With the branches on, GPT-2's blocks add a lot at "
+                   "initialisation, because each branch's LayerNorm divides by the small starting stream (std about 0.03). · 由上往下讀。")
+
+    st.subheader("Communicate, then think: attention is the reduce, the MLP is the map · 先溝通、再思考")
+    st.markdown("""
+- **Attention: the tokens communicate.** Position `i`'s output is a weighted sum of value vectors from positions 0…`i`, weights from the data:
+  an aggregation, a pooling, a reduce. Information crosses between positions here, and only here. · 注意力：token 互相溝通（reduce）。
+- **MLP: each token thinks alone.** The same 768 → 3,072 → 768 function on every position separately: a map. · MLP：每個 token 獨自思考（map）。
+- **Twelve rounds.** Each block communicates, then thinks, and adds the result to the residual stream. · 每個 block 先溝通、再思考，再加回殘差流。
+""")
+
+    @st.cache_data(show_spinner=False)
+    def dependencies(T=8):
+        torch.manual_seed(0)
+        blk, xin = Block(GPTConfig()), torch.randn(1, T, 768)
+        out = {}
+        for name, f in [("attention", lambda x: blk.attn(blk.ln_1(x))), ("MLP", lambda x: blk.mlp(blk.ln_2(x)))]:
+            rows = []
+            for i in range(T):
+                x = xin.clone().requires_grad_()
+                (f(x)[0, i] * torch.randn(768)).sum().backward()
+                rows.append([bool(x.grad[0, j].abs().max() > 0) for j in range(T)])
+            out[name] = rows
+        return out
+    dep = dependencies()
+    toks = [encoding().decode([t]) for t in encoding().encode("Hello, I'm a language model,")]
+    c1, c2 = st.columns(2)
+    for col, name in [(c1, "attention"), (c2, "MLP")]:
+        col.markdown(f"**{name}**: {sum(map(sum, dep[name]))} of {len(toks) ** 2} input → output pairs")
+        col.dataframe(pd.DataFrame([["■" if v else "·" for v in row] for row in dep[name]], index=[f"{i}: {t!r}" for i, t in enumerate(toks)],
+                                   columns=[f"{i}: {t!r}" for i, t in enumerate(toks)]), width="stretch")  # the prompt has "," twice
+    st.caption("Row: an output position; column: an input position; ■: changing that input changes that output (measured with autograd on "
+               "block 0, random weights). Attention fills the lower triangle; the MLP only the diagonal. · 行：輸出；列：輸入；■：會受影響。")
+    w = weights()
+    if w:
+        hf = w[0]
+        with torch.no_grad():
+            att = hf(torch.tensor([encoding().encode("Hello, I'm a language model,")]), output_attentions=True).attentions
+        c = st.columns(3)
+        layer = c[0].slider("layer", 0, 11, 4, key="att_layer")
+        head = c[1].slider("head", 0, 11, 11, key="att_head")
+        q = c[2].selectbox("token", list(range(len(toks))), index=len(toks) - 1, format_func=lambda i: f"{i}: {toks[i]!r}", key="att_q")
+        wts = att[layer][0, head, q, : q + 1].tolist()
+        st.bar_chart(pd.DataFrame({"attention weight": wts}, index=[f"{j}: {toks[j]!r}" for j in range(q + 1)]), height=220)
+        first = torch.stack([a[0, :, 1:, 0] for a in att]).mean().item()
+        st.caption(f"OpenAI's GPT-2: where token {q} ({toks[q]!r}) looks in layer {layer}, head {head}; it cannot look at later tokens. Averaged over "
+                   f"all 144 heads, the later tokens put {first:.1%} of their attention on the first token; the heads worth looking at are the ones "
+                   "that don't. Layer 4, head 11 sends almost everything to the token just before. · 平均而言，後面的 token 把大部分注意力放在第一個 token 上。")
 
     st.subheader("GELU, in the tanh form GPT-2 used")
     xs = torch.linspace(-4, 4, 401, dtype=torch.float64)
@@ -510,5 +589,17 @@ its two sublayers: `ln_1` before attention, `ln_2` before the MLP, so a block co
 Separately, one extra LayerNorm, `ln_f`, comes after the last block. (Model tab, first section.)
 接近，但有兩點要更正。搬走的只是 Norm，Add 仍在每個子層之後；而且它搬到 block 之內、兩個子層各自的輸入處：注意力前是 `ln_1`，
 MLP 前是 `ln_2`。另外，最後一個 block 之後多加一個 LayerNorm：`ln_f`。（模型分頁第一部分。）
+
+**5. Along the residual path the gradient does not change, right?** ([video 18:45]({VIDEO}&t=1125s))
+Right, along the path itself: an addition passes its gradient to both inputs unchanged, so GPT-2's top gradient reaches every block's input and
+the embeddings as the very same vector (Model tab: measure it with the branches cut). The blocks add their own terms on the side; at
+initialisation those are large, but they never replace the straight copy.
+對，沿著路徑本身是這樣：加法把梯度原樣交給兩個輸入，所以 GPT-2 頂部的梯度以完全相同的向量到達每一層。各 block 在旁邊加上自己的一項，
+初始化時很大，但從不取代直接複製下來的那一份。
+
+**6. Attention is like thinking, and the MLP like mapping?** ([video 19:47]({VIDEO}&t=1187s))
+One swap. Attention is the communication: tokens exchange information, a weighted sum over earlier positions, the reduce. The MLP is where each
+token thinks on its own, and since it works on every position separately, it is the map. "Thinking" and "map" both belong to the MLP.
+要對調一處：注意力是溝通（reduce）；MLP 才是每個 token 獨自思考的地方，而且它是 map。「思考」和「map」都屬於 MLP。
 """)
     st.markdown("**Not yet covered · 尚未涵蓋**: Section 2 (making it fast), Section 3 (training like GPT-3), Section 4 (results).")
