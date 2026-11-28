@@ -15,7 +15,7 @@ import streamlit as st
 import torch
 import torch.nn.functional as F
 
-from gpt2_model import GPT, GPTConfig, SIZES, TRANSPOSED, Block, CausalSelfAttention, DataLoaderLite, from_pretrained, generate_topk, hf_gpt2, n_params
+from gpt2_model import GPT, GPTConfig, SIZES, TRANSPOSED, Block, CausalSelfAttention, MultiHeadAttention, copy_heads, DataLoaderLite, from_pretrained, generate_topk, hf_gpt2, n_params
 
 HERE = pathlib.Path(__file__).resolve().parent
 DATA = HERE / "data" / "input.txt"
@@ -392,6 +392,68 @@ class Block(nn.Module):
         st.dataframe(pd.DataFrame([dict(line=n, shape=tuple(s), numbers=math.prod(s)) for n, s in shapes]), hide_index=True)
         st.caption(f"Batched heads against one head at a time, same weights: largest difference {(y - y2).abs().max():.1e}.")
 
+    st.markdown("""**What changed from Build GPT** (24:54: the separate modules are folded into one; careful transposes and splits make it efficient; the algorithm is the same) · 與 Build GPT 相比改了甚麼
+
+| part | Build GPT: `Head` + `MultiHeadAttention` | GPT-2: `CausalSelfAttention` |
+|---|---|---|
+| q, k, v | 3 small `nn.Linear` per head (768 → 64), 36 in all | one `c_attn` (768 → 2,304), then `.split(768, dim=2)` |
+| the heads | a Python loop over 12 modules | `.view(B, T, 12, 64).transpose(1, 2)`: a batch dimension |
+| scores | 12 products (B, T, 64) @ (B, 64, T) | one batched product (B, 12, T, 64) @ (B, 12, 64, T) |
+| concatenate | `torch.cat([h(x) for h in self.heads], dim=-1)` | `y.transpose(1, 2).contiguous().view(B, T, C)` |
+| causal mask | a `tril` buffer in every head: 12 copies | one `bias` buffer per block |
+| dropout | on the weights and the output | none |
+| names | `key`, `query`, `value`, `proj` | `c_attn`, `c_proj`, Hugging Face's, so the weights load |
+""")
+    st.code("""class Head(nn.Module):                         # Build GPT: one module per head
+    def forward(self, x):
+        k, q = self.key(x), self.query(x)                          # (B, T, hs) each
+        wei = q @ k.transpose(-2, -1) * k.shape[-1]**-0.5          # (B, T, T)
+        wei = F.softmax(wei.masked_fill(self.tril[:T, :T] == 0, float('-inf')), dim=-1)
+        return wei @ self.value(x)                                 # (B, T, hs)
+
+class MultiHeadAttention(nn.Module):
+    def forward(self, x):
+        return self.proj(torch.cat([h(x) for h in self.heads], dim=-1))  # concatenate explicitly""", language="python")
+    if st.button("Compare Build GPT's version with GPT-2's: same weights, count the work, time it", key="mha_btn"):
+        from torch.overrides import TorchFunctionMode
+
+        class Calls(TorchFunctionMode):  # counts every torch call, and the matrix multiplications among them
+            def __init__(self):
+                super().__init__()
+                self.mm = self.ops = 0
+
+            def __torch_function__(self, func, types, args=(), kwargs=None):
+                self.ops += 1
+                self.mm += getattr(func, "__name__", "") in ("linear", "matmul", "__matmul__", "bmm")
+                return func(*args, **(kwargs or {}))
+
+        torch.manual_seed(0)
+        new = CausalSelfAttention(GPTConfig(block_size=1024)).eval()
+        old = copy_heads(new, MultiHeadAttention(GPTConfig(block_size=1024))).eval()
+        rows, x8 = [], torch.randn(4, 8, 768)
+        with torch.no_grad():
+            diff = (new(x8) - old(x8)).abs().max().item()
+            for name, m in (("Build GPT", old), ("GPT-2", new)):
+                cnt = Calls()
+                with cnt:
+                    m(x8)
+                rows.append({"version": name, "parameters": f"{n_params(m):,}", "matrix multiplications": cnt.mm, "PyTorch calls": cnt.ops,
+                             "mask numbers": f"{sum(b.numel() for b in m.buffers()):,}"})
+            for T in (64, 1024):  # forward only, 4 sequences, fastest of 5 runs on the CPU
+                xx, t = torch.randn(4, T, 768), {}
+                for name, m in (("Build GPT", old), ("GPT-2", new)):
+                    m(xx)
+                    best = float("inf")
+                    for _ in range(5):
+                        t0 = time.perf_counter(); m(xx); best = min(best, time.perf_counter() - t0)
+                    t[name] = 1000 * best
+                for r in rows:
+                    r[f"CPU ms, T = {T}"] = round(t[r["version"]], 1)
+        st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch")
+        st.caption(f"Build GPT's version against GPT-2's, same weights: largest difference {diff:.1e}. The gain is the work around the arithmetic: fewer calls, one mask. "
+                   "It matters most when each call is small (a short context, or a GPU waiting on launches). In Section 2 this (B, 12, T, 64) layout "
+                   "lets four lines become one fused call, F.scaled_dot_product_attention (flash attention). · 同一組權重比較；省下的是計算以外的工作。")
+
     st.subheader("Load OpenAI's weights by name · 按名字載入")
     chapter(1688, "loading the huggingface/GPT-2 parameters")
     GPT2Config, GPT2LMHeadModel = hf_gpt2()
@@ -545,7 +607,7 @@ with t_notes:
 | Learned positions | GPT-2 learns a 1024 × 768 position table. Trained columns are no bigger than their starting noise, but neighbouring positions now move together: wave-like, jagged. | GPT-2 學一張 1024 × 768 的位置表。訓練後的列不比起始雜訊大，但相鄰位置一起變化：像波，呈鋸齒。 |
 | Decoder only, pre-norm | No encoder, no cross-attention. LayerNorm before attention and the MLP, plus ln_f before lm_head, keeps the residual stream clean for the gradient. | 沒有 encoder 和 cross-attention。LayerNorm 放在 attention 和 MLP 之前，lm_head 前再加 ln_f，令殘差流對梯度保持乾淨。 |
 | MLP and GELU | 768 → 3072 → 768 with GELU's tanh form, a historical choice kept for exactness. GELU keeps a slope below zero; ReLU does not. | 768 → 3072 → 768，用 tanh 版 GELU（歷史遺留，為求一致而保留）。GELU 在零以下仍有斜率，ReLU 沒有。 |
-| All heads at once | c_attn makes q, k, v for all heads; heads become a batch dimension; the transpose back is the concatenation. | c_attn 一次算出所有頭的 q、k、v；頭變成批次維度；轉置回去就是拼接。 |
+| All heads at once | c_attn makes q, k, v for all heads; heads become a batch dimension; the transpose back is the concatenation. Against Build GPT's module per head: the same output and parameters, but 4 matrix multiplications instead of 61 and one mask instead of 12. | c_attn 一次算出所有頭的 q、k、v；頭變成批次維度；轉置回去就是拼接。與 Build GPT 每頭一個模組相比：輸出和參數相同，但矩陣乘法由 61 次減到 4 次，遮罩由 12 份減到 1 份。 |
 | Loading by name | Same names as Hugging Face; four Conv1D weight kinds per block are transposed. Our logits then match Hugging Face's. | 名字與 Hugging Face 相同；每個 block 四種 Conv1D 權重要轉置。之後我們的 logits 與 Hugging Face 一致。 |
 | Top-k sampling | Keep the 50 most likely next tokens, renormalise, draw one, append, repeat. | 保留最可能的 50 個 token，重新正規化，抽一個，接上，重複。 |
 | Batches | From B·T + 1 tokens: x is all but the last, y all but the first. | 由 B·T + 1 個 token：x 去掉最後一個，y 去掉第一個。 |
@@ -601,5 +663,24 @@ initialisation those are large, but they never replace the straight copy.
 One swap. Attention is the communication: tokens exchange information, a weighted sum over earlier positions, the reduce. The MLP is where each
 token thinks on its own, and since it works on every position separately, it is the map. "Thinking" and "map" both belong to the MLP.
 要對調一處：注意力是溝通（reduce）；MLP 才是每個 token 獨自思考的地方，而且它是 map。「思考」和「map」都屬於 MLP。
+
+**7. The settings: `block_size` 1,024 is the context, `vocab_size` the number of tokens, 12 layers with 12 heads in each, so 12 × 12 = 144 heads, and `n_embd` 768 the width?** ([video 28:13]({VIDEO}&t=1693s))
+All correct, including the 144. Each layer's 12 heads have their own weights, each 768 / 12 = 64 wide. `n_head` adds no parameters: it splits the same
+768-wide matrices into 12 slices, so changing it leaves the count unchanged (Target tab).
+全對，包括 144。每層的 12 個頭各有自己的權重，每個頭寬 64。`n_head` 不增加參數：它只是把同一組矩陣切成 12 份。
+
+**8. What is copying from Hugging Face, matching the names and transposing some weights for?** ([video 29:24]({VIDEO}&t=1764s))
+To prove our own class is right: load OpenAI's trained weights into it, and if every tensor lands in the right place, our logits match Hugging Face's and
+the samples read like English (Model tab: load the weights by name). Three moves: copy each of the 149 named weights by its name (which is why our names copy
+Hugging Face's), skip the mask buffers such as `attn.bias`, and transpose 48 tensors, because OpenAI's TensorFlow `Conv1D` stores a weight as (in, out)
+where PyTorch's `nn.Linear` stores (out, in).
+為了證明我們的類別寫對了：載入 OpenAI 的權重後，logits 與 Hugging Face 的一致、生成的文字通順。三個動作：按名字複製 149 個權重、跳過遮罩 buffer、
+轉置 48 個張量（`Conv1D` 存 (輸入, 輸出)，`nn.Linear` 存 (輸出, 輸入)）。
+
+**9. 768 is the width; what is 3,072?** ([video 20:51]({VIDEO}&t=1251s))
+The width inside the MLP: `c_fc` widens each 768-number vector to 4 × 768 = 3,072, GELU acts there, and `c_proj` brings it back to 768. The factor 4
+comes from the 2017 Transformer (512 → 2,048 → 512). So OpenAI stores `c_fc` as (768, 3072), in-by-out, while our `nn.Linear(768, 3072).weight` is
+(3072, 768): one of the four kinds of weight that get `.t()` before copying.
+MLP 內部的寬度：`c_fc` 把 768 加寬到 4 × 768 = 3,072，做 GELU，再由 `c_proj` 收回 768。4 倍來自 2017 年的 Transformer。所以 `c_fc` 要先轉置才能複製。
 """)
     st.markdown("**Not yet covered · 尚未涵蓋**: Section 2 (making it fast), Section 3 (training like GPT-3), Section 4 (results).")

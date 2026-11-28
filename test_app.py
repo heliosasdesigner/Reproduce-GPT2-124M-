@@ -61,6 +61,13 @@ assert flow["2017, path only: size vs top"].iloc[-1] != "×1.000", flow  # the e
 # Communicate, then think: attention reaches back (36 pairs for 8 tokens), the MLP stays on the diagonal (8)
 deps = [d.value for d in at.dataframe if d.value.shape == (8, 8)]
 assert [int((d == "■").to_numpy().sum()) for d in deps] == [36, 8], [int((d == "■").to_numpy().sum()) for d in deps]
+# Build GPT's attention against GPT-2's, same weights: same output, 61 matrix multiplications against 4
+at.button(key="mha_btn").click().run()
+assert not at.exception, at.exception
+mha = next(d.value for d in at.dataframe if "matrix multiplications" in d.value.columns)
+assert list(mha["matrix multiplications"]) == [61, 4] and mha["parameters"].nunique() == 1, mha
+cap = next(c.value for c in at.caption if c.value.startswith("Build GPT's version against GPT-2's"))  # this comparison's own caption
+assert "largest difference 0.0e+00" in cap, cap
 at.button(key="speed_btn").click().run()
 assert not at.exception, at.exception
 tok_s = float(next(m.value for m in at.metric if m.label.startswith("tokens per second")).replace(",", ""))

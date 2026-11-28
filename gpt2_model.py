@@ -121,6 +121,45 @@ SIZES = {  # from_pretrained's table (0:28:08)
 TRANSPOSED = ["attn.c_attn.weight", "attn.c_proj.weight", "mlp.c_fc.weight", "mlp.c_proj.weight"]  # OpenAI's Conv1D
 
 
+# ---- For comparison only: Build GPT's attention ("Let's build GPT"), one module per head, then concatenate. Given GPT-2's
+# biases and no dropout, so that copy_heads() can load a CausalSelfAttention's weights into it and both compute the same thing.
+class Head(nn.Module):
+    def __init__(self, n_embd, head_size, block_size):
+        super().__init__()
+        self.key, self.query, self.value = (nn.Linear(n_embd, head_size) for _ in range(3))
+        self.register_buffer("tril", torch.tril(torch.ones(block_size, block_size)))  # one mask per head
+
+    def forward(self, x):
+        B, T, C = x.shape
+        k, q = self.key(x), self.query(x)                                  # (B, T, hs)
+        wei = q @ k.transpose(-2, -1) * k.shape[-1] ** -0.5                 # (B, T, T)
+        wei = F.softmax(wei.masked_fill(self.tril[:T, :T] == 0, float("-inf")), dim=-1)
+        return wei @ self.value(x)                                          # (B, T, hs)
+
+
+class MultiHeadAttention(nn.Module):
+    def __init__(self, config):
+        super().__init__()
+        hs = config.n_embd // config.n_head
+        self.heads = nn.ModuleList([Head(config.n_embd, hs, config.block_size) for _ in range(config.n_head)])
+        self.proj = nn.Linear(config.n_embd, config.n_embd)
+
+    def forward(self, x):
+        return self.proj(torch.cat([h(x) for h in self.heads], dim=-1))    # the concatenation, done explicitly
+
+
+def copy_heads(attn, mha):
+    """Load a CausalSelfAttention's weights into a MultiHeadAttention: c_attn's rows are q, then k, then v, head after head."""
+    C, nh = attn.n_embd, attn.n_head
+    hs, W, b = C // nh, attn.c_attn.weight.data, attn.c_attn.bias.data
+    for h, head in enumerate(mha.heads):
+        for part, lin in enumerate((head.query, head.key, head.value)):
+            rows = slice(part * C + h * hs, part * C + (h + 1) * hs)
+            lin.weight.data.copy_(W[rows]); lin.bias.data.copy_(b[rows])
+    mha.proj.load_state_dict(attn.c_proj.state_dict())
+    return mha
+
+
 def from_pretrained(sd_hf, name="gpt2"):
     """GPT.from_pretrained at 9ac321e, given Hugging Face's state_dict: copy by name, transpose OpenAI's Conv1D weights."""
     model = GPT(GPTConfig(**SIZES[name]))
