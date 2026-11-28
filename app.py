@@ -15,7 +15,7 @@ import streamlit as st
 import torch
 import torch.nn.functional as F
 
-from gpt2_model import GPT, GPTConfig, SIZES, TRANSPOSED, CausalSelfAttention, DataLoaderLite, from_pretrained, generate_topk, n_params
+from gpt2_model import GPT, GPTConfig, SIZES, TRANSPOSED, CausalSelfAttention, DataLoaderLite, from_pretrained, generate_topk, hf_gpt2, n_params
 
 HERE = pathlib.Path(__file__).resolve().parent
 DATA = HERE / "data" / "input.txt"
@@ -40,7 +40,7 @@ def encoding():
 
 @st.cache_resource(show_spinner="Loading OpenAI's GPT-2 (124M): about 550 MB from Hugging Face the first time…")
 def pretrained():
-    from transformers import GPT2LMHeadModel
+    _, GPT2LMHeadModel = hf_gpt2()
     hf = GPT2LMHeadModel.from_pretrained(HF_NAME).eval()
     return hf, from_pretrained(hf.state_dict()).eval()
 
@@ -184,7 +184,7 @@ with t_model:
 
     st.subheader("Load OpenAI's weights by name · 按名字載入")
     chapter(1688, "loading the huggingface/GPT-2 parameters")
-    from transformers import GPT2Config, GPT2LMHeadModel
+    GPT2Config, GPT2LMHeadModel = hf_gpt2()
     with torch.device("meta"):
         sd_shapes = GPT2LMHeadModel(GPT2Config()).state_dict()
     blk = st.slider("block", 0, 11, 0, key="blk")

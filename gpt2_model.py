@@ -1,6 +1,7 @@
 # GPT-2 (124M) as built in Section 1 of Karpathy's "Let's reproduce GPT-2 (124M)", written from build-nanogpt
 # commit 9ac321e (https://github.com/karpathy/build-nanogpt), plus generate_topk for sampling.
 import math
+import threading
 from dataclasses import dataclass
 
 import torch
@@ -136,6 +137,19 @@ def from_pretrained(sd_hf, name="gpt2"):
                 assert sd_hf[k].shape == sd[k].shape
                 sd[k].copy_(sd_hf[k])
     return model
+
+
+_HF_IMPORT_LOCK = threading.Lock()
+
+
+def hf_gpt2():
+    """Hugging Face's GPT2Config and GPT2LMHeadModel, imported under one process-wide lock.
+    transformers' lazy importer is not thread-safe on its first import: Streamlit runs each browser session in its own
+    thread, and a second session that starts the import while the first is still inside it gets
+    "ImportError: cannot import name 'GPT2Config' from 'transformers'". Every transformers import goes through here."""
+    with _HF_IMPORT_LOCK:
+        from transformers import GPT2Config, GPT2LMHeadModel
+    return GPT2Config, GPT2LMHeadModel
 
 
 def n_params(model):

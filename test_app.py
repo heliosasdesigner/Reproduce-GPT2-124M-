@@ -1,12 +1,43 @@
-"""One runnable check: the model has GPT-2's 124,439,808 parameters, every tab renders without an exception before and
+"""One runnable check: the model has GPT-2's 124,439,808 parameters, two sessions can import transformers at once, every tab renders without an exception before and
 after loading OpenAI's weights, our logits match Hugging Face's, and a short training run and sampling work.
 Run:  python test_app.py   (needs internet the first time, for the weights and tiny Shakespeare)
 """
+import pathlib
+import re
+import subprocess
+import sys
+
 from streamlit.testing.v1 import AppTest
 
 from gpt2_model import GPT, GPTConfig, n_params
 
 assert n_params(GPT(GPTConfig())) == 124_439_808
+
+# Two browser sessions = two threads. If the second starts transformers' first import while the first is still inside
+# it, the plain import fails with "cannot import name 'GPT2Config'". hf_gpt2() takes a lock. Each trial is a fresh
+# process (a first import), with the second thread starting `delay` seconds later.
+RACE = """
+import sys, threading, time
+mode, delay, errs = sys.argv[1], float(sys.argv[2]), []
+def go(wait):
+    time.sleep(wait)
+    try:
+        if mode == "locked":
+            from gpt2_model import hf_gpt2; hf_gpt2()
+        else:
+            from transformers import GPT2Config, GPT2LMHeadModel
+    except Exception as e:
+        errs.append(type(e).__name__)
+ts = [threading.Thread(target=go, args=(w,)) for w in (0, delay)]
+[t.start() for t in ts]; [t.join() for t in ts]
+print(len(errs))
+"""
+race = lambda mode, delay: int(subprocess.run([sys.executable, "-c", RACE, mode, str(delay)], capture_output=True, text=True,
+                                               cwd=pathlib.Path(__file__).parent).stdout.strip())
+assert sum(race("plain", d) for d in (0.1, 0.3)) > 0, "control: the plain import did not fail, so this race check proves nothing here"
+assert sum(race("locked", d) for d in (0.1, 0.3, 0.6)) == 0, "two sessions importing transformers at once failed"
+here = pathlib.Path(__file__).parent  # and nothing may import transformers around the lock
+assert not re.search(r"^\s*(from|import) transformers", (here / "app.py").read_text(), re.M), "app.py imports transformers directly"
 
 at = AppTest.from_file("app.py", default_timeout=900).run()
 assert not at.exception, at.exception
