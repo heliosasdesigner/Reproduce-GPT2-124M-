@@ -22,7 +22,12 @@ DATA = HERE / "data" / "input.txt"
 SHAKESPEARE_URL = "https://raw.githubusercontent.com/karpathy/char-rnn/master/data/tinyshakespeare/input.txt"
 HF_NAME = "openai-community/gpt2"
 VIDEO = "https://www.youtube.com/watch?v=l8pRSuU81PU"
-PAPER_TABLE = {"gpt2": "117M", "gpt2-medium": "345M", "gpt2-large": "762M", "gpt2-xl": "1542M"}
+PAPER_TABLE = {"gpt2": "117M", "gpt2-medium": "345M", "gpt2-large": "762M", "gpt2-xl": "1542M"}  # the paper's Table 2, page 4
+PAPER = "https://cdn.openai.com/better-language-models/language_models_are_unsupervised_multitask_learners.pdf"
+OPENAI_NAME = {"gpt2": "124M", "gpt2-medium": "355M", "gpt2-large": "774M", "gpt2-xl": "1558M"}  # openai/gpt-2's download_model.py
+GPT1_VOCAB = 40478  # GPT-1's vocabulary (Hugging Face's openai-gpt config)
+# Read off the video's screen, not measured here: losses on FineWeb-Edu's validation text (3:43:05), one pass of ~10B tokens
+FINISH = {"gpt2": 3.2924, "run_10b": 3.0726, "run_40b": 2.9478, "steps": 19_073, "tokens_per_step": 524_288}
 
 st.set_page_config(page_title="Reproduce GPT-2 (124M)", layout="wide", initial_sidebar_state="expanded")
 
@@ -110,10 +115,59 @@ with t_target:
         groups.setdefault(name, [list(p.shape), 0])[1] += p.numel()
     total = n_params(m)
     c1.metric("parameters", f"{total:,}")
-    c1.caption(f"The paper's table says {PAPER_TABLE[size]}; Karpathy says that table is wrong. "
-               "`n_head` changes nothing here: the heads split the same matrices.")
+    c1.caption("`n_head` changes nothing here: the heads split the same matrices.")
     c2.dataframe(pd.DataFrame([dict(tensor=k, shape=" × ".join(map(str, s)), count=n, share=f"{n / total:.1%}") for k, (s, n) in groups.items()]),
                  hide_index=True, width="stretch", height=420)
+    st.markdown(f"**The paper's numbers.** Table 2 of [the GPT-2 paper]({PAPER}) (Radford et al., 2019, page 4) lists 117M, 345M, 762M "
+                "and 1542M, and Karpathy says that table is wrong. **Side note: OpenAI's correction.** The README of OpenAI's "
+                "[gpt-2 repository](https://github.com/openai/gpt-2) later says its original counts, in the blog posts and the paper, came "
+                "from an error; its download script names the checkpoints 124M, 355M, 774M and 1558M. OpenAI does not say what the error was. "
+                f"One guess fits all four (our arithmetic, not OpenAI's): count the same models with GPT-1's vocabulary of {GPT1_VOCAB:,} tokens. · "
+                "論文表 2 寫 117M、345M、762M、1542M，Karpathy 說表格錯了。OpenAI 的 gpt-2 程式庫後來註明原本的數目出自一個錯誤，"
+                "下載程式改稱 124M、355M、774M、1558M。OpenAI 沒說是甚麼錯誤；用 GPT-1 的詞彙表去數，四個都對得上（這是我們的算術，不是 OpenAI 的說法）。")
+    rows = []
+    for name in SIZES:
+        with torch.device("meta"):
+            true, guess = n_params(GPT(GPTConfig(**SIZES[name]))), n_params(GPT(GPTConfig(vocab_size=GPT1_VOCAB, **SIZES[name])))
+        rows.append({"size": name, "paper, Table 2": PAPER_TABLE[name], "OpenAI's later name": OPENAI_NAME[name],
+                     "counted here": f"{true:,}", f"with GPT-1's {GPT1_VOCAB:,} tokens": f"{guess / 1e6:,.1f}M"})
+    st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch")
+
+    st.subheader("The finish line: a validation loss to beat · 終點線：要打敗的驗證損失")
+    chapter(0, "intro: Let’s reproduce GPT-2 (124M)")
+    chapter(13385, "SECTION 4: results in the morning! GPT-2, GPT-3 repro")
+    one_pass = FINISH["steps"] * FINISH["tokens_per_step"]
+    st.markdown("About two minutes in, Karpathy shows the curve to expect: validation loss falling fast, then slowly. That plot's axis "
+                "runs from 2.8 to 3.6 and ends at 2.905; the curve enters at the top only because the axis is cut there. A loss compares "
+                "only on the same text, so the numbers that count are at the end of the video, all on FineWeb-Edu's validation text. "
+                f"Our finish line: below {FINISH['gpt2']}, OpenAI's GPT-2 124M on that text. · 終點線：在 FineWeb-Edu 驗證文字上，損失低於 "
+                f"OpenAI GPT-2 124M 的 {FINISH['gpt2']}。")
+    st.dataframe(pd.DataFrame([
+        {"model": "untrained, every token equally likely: ln 50257", "validation loss": f"{math.log(50257):.2f}", "source": "computed here"},
+        {"model": "OpenAI's GPT-2 124M (the red dashed line)", "validation loss": f"{FINISH['gpt2']}", "source": "video, 3:43"},
+        {"model": f"Karpathy, 10B tokens: one pass of {FINISH['steps']:,} steps, about 2 hours on 8 A100s", "validation loss": f"{FINISH['run_10b']}", "source": "video, 3:43"},
+        {"model": "Karpathy, 40B tokens: four passes overnight, about 8 hours", "validation loss": f"{FINISH['run_40b']}", "source": "video, 3:49"},
+    ]), hide_index=True, width="stretch")
+    if st.button(f"How long would one pass take here? Time 3 full-size training steps on {device}", key="speed_btn"):
+        torch.manual_seed(1337)
+        model = random_model(device)
+        opt = torch.optim.AdamW(model.parameters(), lr=3e-4)
+        B, T = 4, 1024
+        for i in range(4):  # one warm-up step, then three timed ones
+            if i == 1:
+                t0 = time.time()
+            buf = torch.randint(0, 50257, (B, T + 1))  # timing does not depend on the text
+            opt.zero_grad()
+            _, loss = model(buf[:, :-1].to(device), buf[:, 1:].to(device))
+            loss.backward()
+            opt.step()
+            loss.item()  # waits for the device
+        tok_s = B * T * 3 / (time.time() - t0)
+        c = st.columns(3)
+        c[0].metric(f"tokens per second ({device}, float32, B = 4, T = 1024)", f"{tok_s:,.0f}")
+        c[1].metric("one pass, 10B tokens", f"{one_pass / tok_s / 86400:.1f} days")
+        c[2].metric("four passes, 40B tokens", f"{4 * one_pass / tok_s / 86400:.1f} days")
+        st.caption("Section 2's speed-ups (TF32, bfloat16, torch.compile, flash attention, 8 GPUs) are what turn days into hours.")
 
     st.subheader("Positions: a learned table · 位置：學出來的表")
     chapter(219, "exploring the GPT-2 (124M) OpenAI checkpoint")

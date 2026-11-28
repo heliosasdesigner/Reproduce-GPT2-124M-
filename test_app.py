@@ -2,6 +2,7 @@
 after loading OpenAI's weights, our logits match Hugging Face's, and a short training run and sampling work.
 Run:  python test_app.py   (needs internet the first time, for the weights and tiny Shakespeare)
 """
+import math
 import pathlib
 import re
 import subprocess
@@ -42,6 +43,16 @@ assert not re.search(r"^\s*(from|import) transformers", (here / "app.py").read_t
 at = AppTest.from_file("app.py", default_timeout=900).run()
 assert not at.exception, at.exception
 assert [t.label for t in at.tabs] == ["1 · Target", "2 · Model", "3 · Sample", "4 · Train", "Study notes · 筆記"]
+# The paper's Table 2: counted with GPT-1's vocabulary, each size rounds to the printed number; the true count does not (control)
+paper = next(d.value for d in at.dataframe if "paper, Table 2" in d.value.columns)
+for printed, guess, true in paper[["paper, Table 2", "with GPT-1's 40,478 tokens", "counted here"]].itertuples(index=False):
+    want = int(printed.rstrip("M"))
+    assert math.floor(float(guess.rstrip("M").replace(",", "")) + 0.5) == want, (printed, guess)
+    assert round(int(true.replace(",", "")) / 1e6) != want, (printed, true)
+at.button(key="speed_btn").click().run()
+assert not at.exception, at.exception
+tok_s = float(next(m.value for m in at.metric if m.label.startswith("tokens per second")).replace(",", ""))
+assert tok_s > 0, tok_s
 
 at.sidebar.button(key="load_btn").click().run()
 assert not at.exception, at.exception  # loading OpenAI's weights into our class must not fail
@@ -59,4 +70,4 @@ assert sum(t.value.startswith("> Hello, I'm a language model,") for t in at.text
 at.button(key="gen_rand").click().run()
 assert not at.exception, at.exception
 assert sum(t.value.startswith("> Hello, I'm a language model,") for t in at.text) == 2, "expected 2 random-model samples"
-print(f"ok: 5 tabs render, logits match Hugging Face to {logit_diff:.1e}, training and sampling ran")
+print(f"ok: 5 tabs render, the paper's 4 sizes fit the GPT-1-vocabulary guess, {tok_s:,.0f} tokens/s at full size, logits match Hugging Face to {logit_diff:.1e}, training and sampling ran")
