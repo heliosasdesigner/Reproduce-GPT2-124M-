@@ -109,6 +109,11 @@ t_target, t_model, t_sample, t_train, t_notes = st.tabs(["1 · Target", "2 · Mo
 with t_target:
     st.subheader("What “124M” counts · 「124M」數的是甚麼")
     chapter(0, "intro: Let’s reproduce GPT-2 (124M)")
+    st.caption("**state_dict**: PyTorch's dictionary from each weight's name, such as `transformer.wte.weight`, to its tensor. "
+               "It holds the model's numbers but none of its code. Loading OpenAI's weights means copying each tensor into our model "
+               "under the same name; the tensor names in the table below are those keys. · **state_dict**：PyTorch 的字典，由每個權重的名字"
+               "（例如 `transformer.wte.weight`）對應到它的張量；只有模型的數字，沒有程式碼。載入 OpenAI 的權重，就是按相同名字把每個張量"
+               "複製進我們的模型；下表的張量名字就是這些鍵。")
     c1, c2 = st.columns([1, 2])
     size = c1.selectbox("Size", list(SIZES), key="size")
     tied = c1.checkbox("wte and lm_head share one tensor (GPT-2)", True, key="tied")
@@ -418,5 +423,34 @@ with t_notes:
 | Weight tying | wte and lm_head are one tensor: about 31% fewer parameters, the same arithmetic. | wte 與 lm_head 是同一個張量：參數少約 31%，計算不變。 |
 | Initialisation | std 0.02; the two c_proj layers per block get 0.02 / √24 because each block adds to the stream twice. | 標準差 0.02；每個 block 的兩個 c_proj 用 0.02 / √24，因為每個 block 向殘差流加兩次。 |
 """)
-    st.markdown("**Your questions · 你的問題**: none yet; they are added here as you study. · 暫時未有，學習時會加入。")
+    st.markdown("**Your questions · 你的問題**")
+    st.markdown(f"""
+**1. Is 768 a setting we choose? I don't design it in the tokenization step, right?** ([video 6:47]({VIDEO}&t=407s))
+Right. 768 (`n_embd`) is the model's width, chosen when the model is designed. The tokenizer only fixes how many rows `wte` has:
+one per token, 50,257. The proof is in the Target tab: all four GPT-2 sizes share one tokenizer, yet their widths are 768, 1024, 1280
+and 1600. The width's only constraints come from inside the model: it must split evenly into the heads (768 = 12 × 64), and
+`wpe` must have the same width, because the two vectors are added.
+對。768（`n_embd`）是模型的寬度，設計模型時決定；分詞器只決定 `wte` 有多少行：每個 token 一行，共 50,257 行。證據在目標分頁：
+GPT-2 四個大小用同一個分詞器，寬度卻分別是 768、1024、1280、1600。寬度只受模型內部限制：要能平均分給各個頭（768 = 12 × 64），
+而且 `wpe` 要同樣寬，因為兩個向量要相加。
+
+**2. So 1024 is the context size: at most 1,024 tokens, each position with its own 768-number vector?** ([video 7:10]({VIDEO}&t=430s))
+Yes. `block_size` = 1024, so `wpe` has one row per position, 0 to 1023, and the model reads at most 1,024 tokens at once
+(`forward()` stops a longer input with an assert). Each row is 768 wide, like a token's vector, because the model adds them:
+`x = wte(idx) + wpe(pos)`.
+對。`block_size` = 1024，所以 `wpe` 每個位置一行（0 到 1023），模型一次最多讀 1,024 個 token（更長的輸入會被 `forward()` 的
+assert 擋下）。每行 768 寬，和 token 的向量一樣，因為模型把兩者相加：`x = wte(idx) + wpe(pos)`。
+
+**3. Positions get large, so sine and cosine spread them into many dimensions, giving each absolute position a unique vector?**
+([video 10:21]({VIDEO}&t=621s))
+Half right. That is the 2017 Transformer's design. Instead of a raw number like 1000 (unbounded, and on a different scale from the
+token vectors), each position becomes 768 bounded values from sine and cosine waves of different frequencies: unique for every position,
+and the mix of frequencies also makes the offset between two positions easy to read. **GPT-2 does not use sine or cosine.** Its `wpe`
+is an ordinary learned table, 1024 × 768, that starts as random noise and is trained like every other weight. What Karpathy shows
+from 7:56 is that the trained table turns wave-like on its own: the neighbour correlation in the Target tab measures that.
+一半對。那是 2017 年 Transformer 的做法：不直接用 1000 這種原始數字（沒有上限，尺度也和 token 向量不同），而是把每個位置變成
+768 個由不同頻率的正弦、餘弦波得出的有界數值：每個位置都獨一無二，多種頻率也令兩個位置的距離容易讀出。**GPT-2 不用正弦或餘弦。**
+它的 `wpe` 是一張普通的、學出來的表（1024 × 768），由隨機雜訊開始，像其他權重一樣訓練。Karpathy 由 7:56 起展示的是：訓練後的表
+自己變得像波；目標分頁的「相鄰相關」量度的正是這一點。
+""")
     st.markdown("**Not yet covered · 尚未涵蓋**: Section 2 (making it fast), Section 3 (training like GPT-3), Section 4 (results).")
