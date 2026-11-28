@@ -10,7 +10,7 @@ So far it covers Section 1 of the video (0:00 – 1:22:18). Sections 2 to 4 will
 
 | Tab | What you can do |
 |---|---|
-| 1 · Target | Count GPT-2's parameters, tensor by tensor, for all four sizes, and set them against the paper's Table 2 and OpenAI's later correction. See the finish line, the validation loss to beat, and time how long one 10B-token pass would take on your machine. Compare the 2017 fixed position waves with GPT-2's learned position table. |
+| 1 · Target | Count GPT-2's parameters, tensor by tensor, for all four sizes, and set them against the paper's Table 2 and OpenAI's later correction. Meet the second paper Karpathy uses, GPT-3's, whose GPT-3 Small is the same model with a longer context. See the finish line, the validation loss to beat, and time how long one 10B-token pass would take on your machine. Compare the 2017 fixed position waves with GPT-2's learned position table. |
 | 2 · Model | See the pre-norm block, GELU's tanh form against the exact one, and the shapes through attention for any B, T and number of heads. Load OpenAI's weights by name, with the Conv1D transposes, and compare our logits with Hugging Face's. |
 | 3 · Sample | See the prompt's tokens and the real next-token probabilities, then use top-k sampling from OpenAI's model and from an untrained one. |
 | 4 · Train | Make batches from tiny Shakespeare. Check the loss at the start against ln 50257, overfit one batch, train on fresh batches (DataLoaderLite), check weight tying, and look at the std 0.02 init and the residual scaling. |
@@ -23,7 +23,9 @@ pip install -r requirements.txt
 streamlit run app.py
 ```
 
-Check it, from the repository folder:
+Or run the same steps on Colab's GPU, cell by cell as in the video: open [`colab/section1.ipynb`](https://colab.research.google.com/github/heliosasdesigner/Reproduce-GPT2-124M-/blob/main/colab/section1.ipynb) in Colab, choose Runtime → Change runtime type → T4 GPU, and run the cells from the top. No Hugging Face sign-in is needed.
+
+Check the app, from the repository folder:
 
 ```bash
 python test_app.py
@@ -38,7 +40,7 @@ The test asserts the 124,439,808 parameter count. It then renders every tab head
 
 ## Tested with
 
-Python 3.10, torch 2.1.2, transformers 4.49.0, tiktoken 0.6.0, streamlit 1.56.0 and pandas 1.5.2, on an Apple M2 Max. Training uses the GPU there (`mps`); comparisons and sampling run on the CPU. With torch 2.1.2 the Mac's `mps` backend has no bfloat16, autocast or `torch.compile`. So Section 2's speed-ups will need an NVIDIA GPU (for example Colab) or a newer PyTorch.
+Python 3.10, torch 2.1.2, transformers 4.49.0, tiktoken 0.6.0, streamlit 1.56.0 and pandas 1.5.2, on an Apple M2 Max. Everything runs on the CPU by default. With torch 2.1.2, training on the Mac's GPU (`mps`) gave wrong gradients: the loss matched the CPU's, the gradients did not. That backend also has no bfloat16, autocast or `torch.compile`. So real training, and Section 2's speed-ups, need an NVIDIA GPU (for example Colab) or a newer PyTorch.
 
 ## Credits
 

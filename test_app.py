@@ -49,6 +49,9 @@ for printed, guess, true in paper[["paper, Table 2", "with GPT-1's 40,478 tokens
     want = int(printed.rstrip("M"))
     assert math.floor(float(guess.rstrip("M").replace(",", "")) + 0.5) == want, (printed, guess)
     assert round(int(true.replace(",", "")) / 1e6) != want, (printed, true)
+# GPT-3 Small: the same class with GPT-3's 2,048-token context must round to Table 2.1's 125M (control: 1,024 does not)
+n3 = int(next(m.value for m in at.metric if m.label.startswith("our class with a 2,048")).replace(",", ""))
+assert round(n3 / 1e6) == 125 and round(124_439_808 / 1e6) != 125, n3
 at.button(key="speed_btn").click().run()
 assert not at.exception, at.exception
 tok_s = float(next(m.value for m in at.metric if m.label.startswith("tokens per second")).replace(",", ""))

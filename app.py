@@ -24,6 +24,9 @@ HF_NAME = "openai-community/gpt2"
 VIDEO = "https://www.youtube.com/watch?v=l8pRSuU81PU"
 PAPER_TABLE = {"gpt2": "117M", "gpt2-medium": "345M", "gpt2-large": "762M", "gpt2-xl": "1542M"}  # the paper's Table 2, page 4
 PAPER = "https://cdn.openai.com/better-language-models/language_models_are_unsupervised_multitask_learners.pdf"
+GPT3_PAPER = "https://arxiv.org/abs/2005.14165"
+# GPT-3 paper, Table 2.1 (page 8): GPT-3 Small. All its models use a 2,048-token context (section 2.1).
+GPT3_SMALL = {"params": "125M", "n_layer": 12, "n_embd": 768, "n_head": 12, "batch_tokens": "0.5M", "lr": 6e-4, "n_ctx": 2048}
 OPENAI_NAME = {"gpt2": "124M", "gpt2-medium": "355M", "gpt2-large": "774M", "gpt2-xl": "1558M"}  # openai/gpt-2's download_model.py
 GPT1_VOCAB = 40478  # GPT-1's vocabulary (Hugging Face's openai-gpt config)
 # Read off the video's screen, not measured here: losses on FineWeb-Edu's validation text (3:43:05), one pass of ~10B tokens
@@ -91,7 +94,10 @@ with st.sidebar:
         st.session_state["load"] = True
     st.caption("Loaded ✓" if st.session_state.get("load") else "Not loaded")
     auto = "cuda" if torch.cuda.is_available() else "mps" if torch.backends.mps.is_available() else "cpu"
-    device = st.selectbox("Training device", ["cpu", auto] if auto != "cpu" else ["cpu"], index=1 if auto != "cpu" else 0, key="device")
+    device = st.selectbox("Training device", ["cpu", auto] if auto != "cpu" else ["cpu"], index=0, key="device")
+    if device == "mps":  # measured 2026-11-28 on PyTorch 2.1.2: the loss matched the CPU's, the gradients did not
+        st.warning("With PyTorch 2.1.2, training on `mps` gave wrong gradients: the classifier's gradient into the last "
+                   "LayerNorm came out about 20× off the CPU's. The CPU is slower but right.")
     st.caption(f"PyTorch {torch.__version__} · auto-detected: `{auto}` · comparisons and sampling run on the CPU")
 
 st.title("Let's reproduce GPT-2 (124M)")
@@ -133,6 +139,21 @@ with t_target:
                      "counted here": f"{true:,}", f"with GPT-1's {GPT1_VOCAB:,} tokens": f"{guess / 1e6:,.1f}M"})
     st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch")
 
+    st.markdown(f"**The second paper.** GPT-2's paper leaves out many training details, so Karpathy also reads the GPT-3 paper, "
+                f"[Language Models are Few-Shot Learners]({GPT3_PAPER}) (Brown et al., 2020). Its models keep GPT-2's architecture, apart from "
+                "some sparse attention layers, and its Table 2.1 (page 8) gives concrete settings. Section 3 borrows GPT-3 Small's batch of "
+                "0.5M tokens and learning rate 6e-4. · GPT-2 論文缺少很多訓練細節，所以 Karpathy 也參考 GPT-3 論文：架構與 GPT-2 相同"
+                "（除了部分稀疏注意力層），表 2.1 給出具體設定；第三節借用 GPT-3 Small 的 0.5M token 批次和學習率 6e-4。")
+    with torch.device("meta"):
+        n3 = n_params(GPT(GPTConfig(block_size=GPT3_SMALL["n_ctx"])))
+    c = st.columns(4)
+    c[0].metric("GPT-3 Small, Table 2.1", GPT3_SMALL["params"])
+    c[1].metric("shape", f"{GPT3_SMALL['n_layer']} layers · {GPT3_SMALL['n_embd']} wide · {GPT3_SMALL['n_head']} heads")
+    c[2].metric(f"our class with a {GPT3_SMALL['n_ctx']:,}-token context", f"{n3:,}")
+    c[3].metric("batch · learning rate", f"{GPT3_SMALL['batch_tokens']} tokens · {GPT3_SMALL['lr']:g}")
+    st.caption(f"The only change is the longer position table: {GPT3_SMALL['n_ctx'] - 1024:,} more rows of 768. "
+               "That is why GPT-2's 124M becomes GPT-3 Small's 125M. · 唯一的分別是位置表更長，所以 124M 變成 125M。")
+
     st.subheader("The finish line: a validation loss to beat · 終點線：要打敗的驗證損失")
     chapter(0, "intro: Let’s reproduce GPT-2 (124M)")
     chapter(13385, "SECTION 4: results in the morning! GPT-2, GPT-3 repro")
@@ -156,9 +177,9 @@ with t_target:
         for i in range(4):  # one warm-up step, then three timed ones
             if i == 1:
                 t0 = time.time()
-            buf = torch.randint(0, 50257, (B, T + 1))  # timing does not depend on the text
+            x, y = torch.randint(0, 50257, (2, B, T)).to(device)  # timing does not depend on the text
             opt.zero_grad()
-            _, loss = model(buf[:, :-1].to(device), buf[:, 1:].to(device))
+            _, loss = model(x, y)
             loss.backward()
             opt.step()
             loss.item()  # waits for the device
