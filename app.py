@@ -5,6 +5,7 @@ Run:  streamlit run app.py
 OpenAI's 124M weights (about 550 MB) download from Hugging Face the first time you press "Load OpenAI's weights";
 tiny Shakespeare (1.1 MB) downloads the first time the Train tab needs it. Neither is stored in this repository.
 """
+import json
 import math
 import pathlib
 import time
@@ -105,12 +106,26 @@ with st.sidebar:
 st.title("Let's reproduce GPT-2 (124M)")
 st.markdown(f"Runnable notes for [Karpathy's lecture]({VIDEO}), Section 1: the target, the model, and the first training loop. "
             "Every number here is computed when you run it. · 第一節：目標、模型、第一個訓練迴圈；每個數字都在你執行時計算。")
+SHAPES = json.loads((pathlib.Path(__file__).parent / "shapes.json").read_text())["rows"]  # written by the study page's shapes.py
+
+
+def shape_box(steps, label):
+    """This tab's Shape box: every tensor shape its code makes or changes, measured on the real model by shapes.py."""
+    rows = [r for r in SHAPES if r["step"] in steps]
+    st.markdown(f"**Shape · 形狀** · {label} · B rows · T positions · C 768 · nh 12 heads · hs 64 · V 50,257 · k 50")
+    st.dataframe(pd.DataFrame({"where": [r["where"] for r in rows], "≈ time": [r["t"] for r in rows], "code": [r["code"] for r in rows],
+                               "shape": [r["shape"] for r in rows], "why": [r["en"] for r in rows], "為甚麼": [r["zh"] for r in rows]}),
+                 hide_index=True, height=min(420, 35 * (len(rows) + 1) + 3),
+                 column_config={"≈ time": st.column_config.TextColumn(width="small"), "shape": st.column_config.TextColumn(width="large")})
+
+
 t_target, t_model, t_sample, t_train, t_notes = st.tabs(["1 · Target", "2 · Model", "3 · Sample", "4 · Train", "Study notes · 筆記"])
 
 # ---------------------------------------------------------------------------------------------------- 1 · Target
 with t_target:
     st.subheader("What “124M” counts · 「124M」數的是甚麼")
     chapter(0, "intro: Let’s reproduce GPT-2 (124M)")
+    shape_box({"target-1", "target-2"}, "every reshape in this tab · 本頁的每個形狀")
     st.caption("**state_dict**: PyTorch's dictionary from each weight's name, such as `transformer.wte.weight`, to its tensor. "
                "It holds the model's numbers but none of its code. Loading OpenAI's weights means copying each tensor into our model "
                "under the same name; the tensor names in the table below are those keys. · **state_dict**：PyTorch 的字典，由每個權重的名字"
@@ -223,6 +238,7 @@ with t_target:
 with t_model:
     st.subheader("From the 2017 Transformer to GPT-2 · 由 2017 年的 Transformer 到 GPT-2")
     chapter(827, "SECTION 1: implementing the GPT-2 nn.Module")
+    shape_box({"model-1", "model-comm", "model-2", "model-3", "model-4", "model-5"}, "every reshape in this tab · 本頁的每個形狀")
     l, r = st.columns(2)
     l.caption("**2017 Transformer**, redrawn after Figure 1 of [Attention Is All You Need](https://arxiv.org/abs/1706.03762) "
               "(Vaswani et al., 2017, page 3; its first page permits reproducing its figures in scholarly work with attribution). "
@@ -479,6 +495,7 @@ class MultiHeadAttention(nn.Module):
 with t_sample:
     st.subheader("Top-k sampling · 前 k 取樣")
     chapter(2011, "sampling init, prefix tokens, tokenization")
+    shape_box({"model-6"}, "every reshape in this tab · 本頁的每個形狀")
     prompt = st.text_input("Prompt", "Hello, I'm a language model,", key="prompt_s")
     ids = torch.tensor([encoding().encode(prompt)])
     st.dataframe(pd.DataFrame([dict(position=i, id=t, piece=repr(encoding().decode([t]))) for i, t in enumerate(ids[0].tolist())]), hide_index=True)
@@ -513,6 +530,7 @@ with t_sample:
 with t_train:
     st.subheader("Batches: x and y from B·T + 1 tokens · 批次")
     chapter(2750, "let’s train: data batches (B,T) → logits (B,T,C)")
+    shape_box({"train-1", "train-2", "train-3", "train-4", "train-5", "train-7"}, "every reshape in this tab · 本頁的每個形狀")
     if not st.session_state.get("shakes"):
         st.info("The Train tab uses tiny Shakespeare (1.1 MB, from Karpathy's char-rnn repository).")
         if st.button("Get tiny Shakespeare", key="shakes_btn"):
@@ -600,6 +618,7 @@ with t_train:
 # ---------------------------------------------------------------------------------------------------- Study notes
 with t_notes:
     st.subheader("Study notes · 學習筆記 (Section 1)")
+    shape_box({"s2", "s3", "s4"}, "Sections 2–4, not yet in this app · 第二至第四節，本 app 尚未涵蓋")
     st.markdown("""
 | Step | Note | 筆記 |
 |---|---|---|

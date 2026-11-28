@@ -2,6 +2,7 @@
 after loading OpenAI's weights, our logits match Hugging Face's, and a short training run and sampling work.
 Run:  python test_app.py   (needs internet the first time, for the weights and tiny Shakespeare)
 """
+import json
 import math
 import pathlib
 import re
@@ -68,6 +69,12 @@ mha = next(d.value for d in at.dataframe if "matrix multiplications" in d.value.
 assert list(mha["matrix multiplications"]) == [61, 4] and mha["parameters"].nunique() == 1, mha
 cap = next(c.value for c in at.caption if c.value.startswith("Build GPT's version against GPT-2's"))  # this comparison's own caption
 assert "largest difference 0.0e+00" in cap, cap
+# Shape boxes: every row of shapes.json shows exactly once across the tabs (a box left out, or a step mapped twice, fails this)
+want = sorted(r["code"] + r["shape"] for r in json.loads((here / "shapes.json").read_text())["rows"])
+boxes = [d.value for d in at.dataframe if "shape" in d.value.columns and "code" in d.value.columns]
+got = sorted(c + s for b in boxes for c, s in zip(b["code"], b["shape"]))
+assert len(boxes) == 5 and got == want, (len(boxes), len(got), len(want))
+assert "(B, T, C) → (B, T, 3C)" in set(boxes[1]["shape"]), "the Model tab's box has no c_attn row"
 at.button(key="speed_btn").click().run()
 assert not at.exception, at.exception
 tok_s = float(next(m.value for m in at.metric if m.label.startswith("tokens per second")).replace(",", ""))

@@ -1,0 +1,930 @@
+{
+ "legend": {
+  "C": 768,
+  "nh": 12,
+  "hs": 64,
+  "V": 50257,
+  "k": 50,
+  "N": 338025
+ },
+ "rows": [
+  {
+   "step": "target-1",
+   "t": "6:22",
+   "code": "sd_hf[\"transformer.wte.weight\"]",
+   "shape": "(V, C)",
+   "en": "one 768-number row per token",
+   "zh": "每個 token 一行 768 個數字",
+   "where": "What 124M counts"
+  },
+  {
+   "step": "target-1",
+   "t": "7:10",
+   "code": "sd_hf[\"transformer.wpe.weight\"]",
+   "shape": "(1024, C)",
+   "en": "one row per position: the context is at most 1,024",
+   "zh": "每個位置一行：上下文最多 1,024",
+   "where": "What 124M counts"
+  },
+  {
+   "step": "target-1",
+   "t": "6:22",
+   "code": "sd_hf[\"transformer.h.0.attn.c_attn.weight\"]",
+   "shape": "(C, 3C)",
+   "en": "stored in-by-out (Conv1D): q, k and v side by side",
+   "zh": "以 (輸入, 輸出) 儲存（Conv1D）：q、k、v 並排",
+   "where": "What 124M counts"
+  },
+  {
+   "step": "target-1",
+   "t": "6:22",
+   "code": "sd_hf[\"transformer.h.0.mlp.c_fc.weight\"]",
+   "shape": "(C, 4C)",
+   "en": "the MLP widens 768 to 3,072",
+   "zh": "MLP 把 768 加寬到 3,072",
+   "where": "What 124M counts"
+  },
+  {
+   "step": "target-1",
+   "t": "6:22",
+   "code": "sd_hf[\"lm_head.weight\"]",
+   "shape": "(V, C)",
+   "en": "the same shape as wte, which is why they can be one tensor",
+   "zh": "與 wte 同形狀，所以兩者可以是同一個張量",
+   "where": "What 124M counts"
+  },
+  {
+   "step": "target-2",
+   "t": "7:49",
+   "code": "sd_hf[\"transformer.wpe.weight\"].view(-1)",
+   "shape": "(1024, C) → (1024·C)",
+   "en": "the whole table as one long list",
+   "zh": "整張表攤成一長串",
+   "where": "Learned positions"
+  },
+  {
+   "step": "target-2",
+   "t": "7:49",
+   "code": "[:20]",
+   "shape": "(1024·C) → (20)",
+   "en": "its first 20 numbers: plain floats",
+   "zh": "頭 20 個數字：普通的浮點數",
+   "where": "Learned positions"
+  },
+  {
+   "step": "target-2",
+   "t": "8:12",
+   "code": "plt.imshow(sd_hf[\"transformer.wpe.weight\"])",
+   "shape": "(1024, C)",
+   "en": "drawn as an image: one row per position",
+   "zh": "畫成圖：每個位置一行",
+   "where": "Learned positions"
+  },
+  {
+   "step": "target-2",
+   "t": "8:53",
+   "code": "wpe[:, 150]",
+   "shape": "(1024, C) → (1024)",
+   "en": "one column: how dimension 150 changes across the 1,024 positions (also 200, 250)",
+   "zh": "一列：第 150 維在 1,024 個位置上的變化（另有 200、250）",
+   "where": "Learned positions"
+  },
+  {
+   "step": "target-2",
+   "t": "10:54",
+   "code": "sd_hf[\"transformer.h.1.attn.c_attn.weight\"][:300, :300]",
+   "shape": "(C, 3C) → (300, 300)",
+   "en": "a corner of a trained weight, drawn as an image",
+   "zh": "一個訓練過的權重的一角，畫成圖",
+   "where": "Learned positions"
+  },
+  {
+   "step": "train-1",
+   "t": "50:26",
+   "code": "buf = torch.tensor(tokens[:B*T + 1])",
+   "shape": "(B·T + 1)",
+   "en": "one token more than the batch, so the last cell has a target",
+   "zh": "比批次多一個 token，最後一格才有答案",
+   "where": "Batches x and y"
+  },
+  {
+   "step": "train-1",
+   "t": "50:26",
+   "code": "x = buf[:-1].view(B, T)",
+   "shape": "(B·T) → (B, T)",
+   "en": "every T tokens become a row; .view copies nothing",
+   "zh": "每 T 個 token 成一行；.view 不複製",
+   "where": "Batches x and y"
+  },
+  {
+   "step": "train-1",
+   "t": "50:26",
+   "code": "y = buf[1:].view(B, T)",
+   "shape": "(B·T) → (B, T)",
+   "en": "the same text shifted by one: y[b, t] is the answer for x[b, t]",
+   "zh": "同一段文字移一格：y[b, t] 是 x[b, t] 的答案",
+   "where": "Batches x and y"
+  },
+  {
+   "step": "train-4",
+   "t": "1:02:49",
+   "code": "buf = self.tokens[p : p + B*T + 1]",
+   "shape": "(N) → (B·T + 1)",
+   "en": "the loader cuts the next B·T + 1 tokens from all N, then moves p on by B·T",
+   "zh": "載入器由全部 N 個 token 切出下一段 B·T + 1 個，再把 p 往前移 B·T",
+   "where": "DataLoaderLite"
+  },
+  {
+   "step": "model-5",
+   "t": "31:16",
+   "code": "B, T = idx.size()",
+   "shape": "(B, T)",
+   "en": "B rows of T token ids, T at most 1,024 (an assert checks it)",
+   "zh": "B 行、每行 T 個 token id，T 最多 1,024（有 assert 檢查）",
+   "where": "Forward: ids to logits"
+  },
+  {
+   "step": "model-5",
+   "t": "31:54",
+   "code": "pos = torch.arange(0, T)",
+   "shape": "(T)",
+   "en": "positions 0 … T − 1, on idx's device",
+   "zh": "位置 0 … T − 1，放在 idx 的裝置上",
+   "where": "Forward: ids to logits"
+  },
+  {
+   "step": "model-5",
+   "t": "32:18",
+   "code": "tok_emb = wte(idx)",
+   "shape": "(B, T) → (B, T, C)",
+   "en": "each id looks up its row",
+   "zh": "每個 id 查出自己那一行",
+   "where": "Forward: ids to logits"
+  },
+  {
+   "step": "model-5",
+   "t": "32:18",
+   "code": "pos_emb = wpe(pos)",
+   "shape": "(T) → (T, C)",
+   "en": "one row per position, no batch dimension",
+   "zh": "每個位置一行，沒有批次維度",
+   "where": "Forward: ids to logits"
+  },
+  {
+   "step": "model-5",
+   "t": "32:18",
+   "code": "x = tok_emb + pos_emb",
+   "shape": "(B, T, C), (T, C) → (B, T, C)",
+   "en": "broadcasting: the same (T, C) table is added to every row",
+   "zh": "廣播：同一張 (T, C) 表加到每一行",
+   "where": "Forward: ids to logits"
+  },
+  {
+   "step": "model-3",
+   "t": "18:28",
+   "code": "ln_1(x)",
+   "shape": "(B, T, C) → (B, T, C)",
+   "en": "LayerNorm keeps the shape",
+   "zh": "LayerNorm 不改形狀",
+   "where": "All heads at once"
+  },
+  {
+   "step": "model-3",
+   "t": "25:44",
+   "code": "qkv = c_attn(x)",
+   "shape": "(B, T, C) → (B, T, 3C)",
+   "en": "q, k and v for all heads in one matmul",
+   "zh": "一次矩陣乘法算出所有頭的 q、k、v",
+   "where": "All heads at once"
+  },
+  {
+   "step": "model-3",
+   "t": "25:52",
+   "code": "q, k, v = qkv.split(C, dim=2)",
+   "shape": "(B, T, 3C) → (B, T, C)",
+   "en": "three pieces of C each, along the last dimension",
+   "zh": "沿最後一維切成三份，每份 C",
+   "where": "All heads at once"
+  },
+  {
+   "step": "model-3",
+   "t": "26:00",
+   "code": "q.view(B, T, nh, hs)",
+   "shape": "(B, T, C) → (B, T, nh, hs)",
+   "en": "C splits into nh heads of hs = C / nh",
+   "zh": "C 拆成 nh 個頭，每頭 hs = C / nh",
+   "where": "All heads at once"
+  },
+  {
+   "step": "model-3",
+   "t": "26:00",
+   "code": ".transpose(1, 2)",
+   "shape": "(B, T, nh, hs) → (B, nh, T, hs)",
+   "en": "heads move next to B: a second batch dimension (k and v the same)",
+   "zh": "頭移到 B 旁邊，成為第二個批次維度（k、v 相同）",
+   "where": "All heads at once"
+  },
+  {
+   "step": "model-3",
+   "t": "26:23",
+   "code": "k.transpose(-2, -1)",
+   "shape": "(B, nh, T, hs) → (B, nh, hs, T)",
+   "en": "so q @ kᵀ pairs every position with every position",
+   "zh": "令 q @ kᵀ 讓每個位置與每個位置配對",
+   "where": "All heads at once"
+  },
+  {
+   "step": "model-3",
+   "t": "26:23",
+   "code": "att = q @ k.transpose(-2, -1) * hs**-0.5",
+   "shape": "(B, nh, T, hs), (B, nh, hs, T) → (B, nh, T, T)",
+   "en": "a T × T table for every head of every row",
+   "zh": "每行每個頭一張 T × T 表",
+   "where": "All heads at once"
+  },
+  {
+   "step": "model-3",
+   "t": "26:30",
+   "code": "bias[:, :, :T, :T]",
+   "shape": "(1, 1, 1024, 1024) → (1, 1, T, T)",
+   "en": "the stored mask, cut to T; its 1s broadcast over B and nh",
+   "zh": "儲存的遮罩切到 T；兩個 1 廣播到 B 和 nh",
+   "where": "All heads at once"
+  },
+  {
+   "step": "model-3",
+   "t": "26:39",
+   "code": "softmax(att.masked_fill(mask == 0, -inf), dim=-1)",
+   "shape": "(B, nh, T, T) → (B, nh, T, T)",
+   "en": "each row of the table now sums to 1",
+   "zh": "表的每一行加起來是 1",
+   "where": "All heads at once"
+  },
+  {
+   "step": "model-3",
+   "t": "26:47",
+   "code": "y = att @ v",
+   "shape": "(B, nh, T, T), (B, nh, T, hs) → (B, nh, T, hs)",
+   "en": "each position: a weighted sum of the v's it may see",
+   "zh": "每個位置：它看得到的 v 的加權和",
+   "where": "All heads at once"
+  },
+  {
+   "step": "model-3",
+   "t": "26:55",
+   "code": "y.transpose(1, 2)",
+   "shape": "(B, nh, T, hs) → (B, T, nh, hs)",
+   "en": "heads back after T",
+   "zh": "頭回到 T 之後",
+   "where": "All heads at once"
+  },
+  {
+   "step": "model-3",
+   "t": "26:55",
+   "code": ".contiguous().view(B, T, C)",
+   "shape": "(B, T, nh, hs) → (B, T, C)",
+   "en": "heads side by side again: the concatenation. .view needs contiguous memory, hence .contiguous()",
+   "zh": "各頭再並排：這就是拼接。.view 需要連續的記憶體，所以先 .contiguous()",
+   "where": "All heads at once"
+  },
+  {
+   "step": "model-3",
+   "t": "26:55",
+   "code": "c_proj(y)",
+   "shape": "(B, T, C) → (B, T, C)",
+   "en": "mixes the heads, back to the stream's shape",
+   "zh": "混合各頭，回到殘差流的形狀",
+   "where": "All heads at once"
+  },
+  {
+   "step": "model-3",
+   "t": "Build GPT",
+   "code": "head.key(x)",
+   "shape": "(B, T, C) → (B, T, hs)",
+   "en": "Build GPT, one module per head: each makes its own hs",
+   "zh": "Build GPT 每頭一個模組：各自算出 hs",
+   "where": "All heads at once"
+  },
+  {
+   "step": "model-3",
+   "t": "Build GPT",
+   "code": "q @ k.transpose(-2, -1)",
+   "shape": "(B, T, hs), (B, hs, T) → (B, T, T)",
+   "en": "no head dimension: 12 separate (T, T) tables",
+   "zh": "沒有頭維度：12 張分開的 (T, T) 表",
+   "where": "All heads at once"
+  },
+  {
+   "step": "model-3",
+   "t": "Build GPT",
+   "code": "torch.cat([h(x) for h in heads], dim=-1)",
+   "shape": "12 × (B, T, hs) → (B, T, C)",
+   "en": "the 12 outputs side by side: what GPT-2's transpose and view do in one go",
+   "zh": "12 個輸出並排：GPT-2 的 transpose 加 view 一次做到",
+   "where": "All heads at once"
+  },
+  {
+   "step": "model-comm",
+   "t": "20:12",
+   "code": "attn(ln_1(x))",
+   "shape": "(B, T, C) → (B, T, C)",
+   "en": "mixes along T: position t reads positions ≤ t",
+   "zh": "沿 T 混合：位置 t 讀取位置 ≤ t",
+   "where": "Communicate, then think"
+  },
+  {
+   "step": "model-comm",
+   "t": "20:12",
+   "code": "mlp(ln_2(x))",
+   "shape": "(B, T, C) → (B, T, C)",
+   "en": "each token alone: nothing moves along T",
+   "zh": "每個 token 各自處理：沿 T 不移動任何東西",
+   "where": "Communicate, then think"
+  },
+  {
+   "step": "model-1",
+   "t": "18:28",
+   "code": "x = x + attn(ln_1(x))",
+   "shape": "(B, T, C), (B, T, C) → (B, T, C)",
+   "en": "an addition needs equal shapes, so every sublayer must return (B, T, C)",
+   "zh": "相加要形狀相同，所以每個子層都要回傳 (B, T, C)",
+   "where": "LayerNorm first: a clean path"
+  },
+  {
+   "step": "model-2",
+   "t": "20:59",
+   "code": "c_fc(x)",
+   "shape": "(B, T, C) → (B, T, 4C)",
+   "en": "each token widened to 3,072",
+   "zh": "每個 token 加寬到 3,072",
+   "where": "The MLP and GELU"
+  },
+  {
+   "step": "model-2",
+   "t": "20:59",
+   "code": "gelu(x)",
+   "shape": "(B, T, 4C) → (B, T, 4C)",
+   "en": "elementwise: the shape stays",
+   "zh": "逐元素：形狀不變",
+   "where": "The MLP and GELU"
+  },
+  {
+   "step": "model-2",
+   "t": "20:59",
+   "code": "c_proj(x)",
+   "shape": "(B, T, 4C) → (B, T, C)",
+   "en": "back to the stream's width",
+   "zh": "回到殘差流的寬度",
+   "where": "The MLP and GELU"
+  },
+  {
+   "step": "model-1",
+   "t": "18:28",
+   "code": "x = x + mlp(ln_2(x))",
+   "shape": "(B, T, C), (B, T, C) → (B, T, C)",
+   "en": "the same rule for the MLP",
+   "zh": "MLP 也一樣",
+   "where": "LayerNorm first: a clean path"
+  },
+  {
+   "step": "model-5",
+   "t": "32:49",
+   "code": "for block in h: x = block(x)",
+   "shape": "(B, T, C) → (B, T, C)",
+   "en": "12 blocks, each keeps the shape",
+   "zh": "12 個 block，每個都保持形狀",
+   "where": "Forward: ids to logits"
+  },
+  {
+   "step": "model-5",
+   "t": "32:49",
+   "code": "logits = lm_head(ln_f(x))",
+   "shape": "(B, T, C) → (B, T, V)",
+   "en": "a score for every possible next token, at every position",
+   "zh": "每個位置對每個可能的下一個 token 給一個分數",
+   "where": "Forward: ids to logits"
+  },
+  {
+   "step": "train-2",
+   "t": "54:09",
+   "code": "logits.view(-1, logits.size(-1))",
+   "shape": "(B, T, V) → (B·T, V)",
+   "en": "B and T flattened into one list of predictions; -1 means: work it out",
+   "zh": "B 和 T 攤平成一串預測；-1 表示「自動算出」",
+   "where": "The loss at the start"
+  },
+  {
+   "step": "train-2",
+   "t": "54:09",
+   "code": "targets.view(-1)",
+   "shape": "(B, T) → (B·T)",
+   "en": "the answers in the same order",
+   "zh": "答案以相同次序排好",
+   "where": "The loss at the start"
+  },
+  {
+   "step": "train-2",
+   "t": "55:09",
+   "code": "F.cross_entropy(logits, targets)",
+   "shape": "(B·T, V), (B·T) → ()",
+   "en": "one number: the average over all B·T positions",
+   "zh": "一個數字：全部 B·T 個位置的平均",
+   "where": "The loss at the start"
+  },
+  {
+   "step": "train-3",
+   "t": "56:24",
+   "code": "loss.backward(); c_attn.weight.grad",
+   "shape": "(3C, C)",
+   "en": "every gradient has its parameter's shape",
+   "zh": "每個梯度都與它的參數同形狀",
+   "where": "Overfit one batch"
+  },
+  {
+   "step": "train-3",
+   "t": "59:03",
+   "code": "loss.item()",
+   "shape": "() → Python float",
+   "en": "the one number, off the device, for printing",
+   "zh": "把這一個數字搬離裝置，用來列印",
+   "where": "Overfit one batch"
+  },
+  {
+   "step": "model-4",
+   "t": "30:05",
+   "code": "sd[k].copy_(sd_hf[k].t())  # attn.c_attn.weight",
+   "shape": "(C, 3C) → (3C, C)",
+   "en": "Conv1D stores (in, out); nn.Linear stores (out, in)",
+   "zh": "Conv1D 存 (輸入, 輸出)；nn.Linear 存 (輸出, 輸入)",
+   "where": "Load the weights by name"
+  },
+  {
+   "step": "model-4",
+   "t": "30:05",
+   "code": "sd[k].copy_(sd_hf[k].t())  # attn.c_proj.weight",
+   "shape": "(C, C) → (C, C)",
+   "en": "square, so the shapes match without .t(), yet it still needs it: a missed transpose raises no error",
+   "zh": "方陣：不轉置形狀也對得上，但仍然要轉置；漏了也不會報錯",
+   "where": "Load the weights by name"
+  },
+  {
+   "step": "model-4",
+   "t": "30:05",
+   "code": "sd[k].copy_(sd_hf[k].t())  # mlp.c_fc.weight",
+   "shape": "(C, 4C) → (4C, C)",
+   "en": "Conv1D stores (in, out); nn.Linear stores (out, in)",
+   "zh": "Conv1D 存 (輸入, 輸出)；nn.Linear 存 (輸出, 輸入)",
+   "where": "Load the weights by name"
+  },
+  {
+   "step": "model-4",
+   "t": "30:05",
+   "code": "sd[k].copy_(sd_hf[k].t())  # mlp.c_proj.weight",
+   "shape": "(4C, C) → (C, 4C)",
+   "en": "Conv1D stores (in, out); nn.Linear stores (out, in)",
+   "zh": "Conv1D 存 (輸入, 輸出)；nn.Linear 存 (輸出, 輸入)",
+   "where": "Load the weights by name"
+  },
+  {
+   "step": "model-4",
+   "t": "29:42",
+   "code": "sd[\"transformer.h.0.attn.bias\"]",
+   "shape": "(1, 1, 1024, 1024)",
+   "en": "the mask, a buffer, not a weight: skipped when copying",
+   "zh": "遮罩是 buffer，不是權重：複製時略過",
+   "where": "Load the weights by name"
+  },
+  {
+   "step": "train-5",
+   "t": "1:06:44",
+   "code": "lm_head.weight, wte.weight",
+   "shape": "(V, C) → (V, C)",
+   "en": "nn.Linear(C, V) stores (V, C), the same as the token table",
+   "zh": "nn.Linear(C, V) 存成 (V, C)，與 token 表相同",
+   "where": "Share wte and lm_head"
+  },
+  {
+   "step": "train-5",
+   "t": "1:07:07",
+   "code": "x @ lm_head.weight.T",
+   "shape": "(B, T, C), (C, V) → (B, T, V)",
+   "en": "the output layer uses the table transposed",
+   "zh": "輸出層用的是轉置後的表",
+   "where": "Share wte and lm_head"
+  },
+  {
+   "step": "train-5",
+   "t": "1:07:42",
+   "code": "(lm_head.weight == wte.weight).all()",
+   "shape": "(V, C), (V, C) → ()",
+   "en": "one True for the whole table (and the same data_ptr)",
+   "zh": "整張表一個 True（data_ptr 也相同）",
+   "where": "Share wte and lm_head"
+  },
+  {
+   "step": "train-5",
+   "t": "1:11:19",
+   "code": "wte.weight.grad",
+   "shape": "(V, C)",
+   "en": "one gradient: the bottom use and the top use add into it",
+   "zh": "一個梯度：底部和頂部兩處的用法都加進去",
+   "where": "Share wte and lm_head"
+  },
+  {
+   "step": "train-7",
+   "t": "1:18:19",
+   "code": "x = torch.zeros(768); x += n**-0.5 * torch.randn(768)",
+   "shape": "(C) → (C)",
+   "en": "100 additions to one 768-wide stream: the shape stays, the spread grows unless scaled",
+   "zh": "向一條 768 寬的流加 100 次：形狀不變，不縮放的話離散度會變大",
+   "where": "Residual scaling"
+  },
+  {
+   "step": "model-6",
+   "t": "35:57",
+   "code": "tokens = torch.tensor(enc.encode(prompt))",
+   "shape": "(T)",
+   "en": "the prompt's ids",
+   "zh": "提示的 id",
+   "where": "Top-k sampling"
+  },
+  {
+   "step": "model-6",
+   "t": "36:30",
+   "code": "tokens.unsqueeze(0)",
+   "shape": "(T) → (1, T)",
+   "en": "add a batch dimension",
+   "zh": "加上批次維度",
+   "where": "Top-k sampling"
+  },
+  {
+   "step": "model-6",
+   "t": "36:30",
+   "code": ".repeat(B, 1)",
+   "shape": "(1, T) → (B, T)",
+   "en": "B copies, one per sample",
+   "zh": "複製 B 份，每份一個樣本",
+   "where": "Top-k sampling"
+  },
+  {
+   "step": "model-6",
+   "t": "37:52",
+   "code": "logits = model(x)",
+   "shape": "(B, T) → (B, T, V)",
+   "en": "scores at every position",
+   "zh": "每個位置都有分數",
+   "where": "Top-k sampling"
+  },
+  {
+   "step": "model-6",
+   "t": "37:52",
+   "code": "logits[:, -1, :]",
+   "shape": "(B, T, V) → (B, V)",
+   "en": "only the last position predicts the next token",
+   "zh": "只有最後一個位置預測下一個 token",
+   "where": "Top-k sampling"
+  },
+  {
+   "step": "model-6",
+   "t": "38:06",
+   "code": "F.softmax(logits, dim=-1)",
+   "shape": "(B, V) → (B, V)",
+   "en": "probabilities over the vocabulary",
+   "zh": "整個詞彙表上的機率",
+   "where": "Top-k sampling"
+  },
+  {
+   "step": "model-6",
+   "t": "38:41",
+   "code": "topk_probs, topk_indices = torch.topk(probs, 50, dim=-1)",
+   "shape": "(B, V) → (B, k)",
+   "en": "the 50 best per row, and their ids",
+   "zh": "每行最好的 50 個，以及它們的 id",
+   "where": "Top-k sampling"
+  },
+  {
+   "step": "model-6",
+   "t": "39:20",
+   "code": "ix = torch.multinomial(topk_probs, 1)",
+   "shape": "(B, k) → (B, 1)",
+   "en": "a position within the 50",
+   "zh": "50 個之中的一個位置",
+   "where": "Top-k sampling"
+  },
+  {
+   "step": "model-6",
+   "t": "39:20",
+   "code": "xcol = torch.gather(topk_indices, -1, ix)",
+   "shape": "(B, k), (B, 1) → (B, 1)",
+   "en": "that position turned back into a token id",
+   "zh": "把那個位置換回 token id",
+   "where": "Top-k sampling"
+  },
+  {
+   "step": "model-6",
+   "t": "37:09",
+   "code": "x = torch.cat((x, xcol), dim=1)",
+   "shape": "(B, T), (B, 1) → (B, T + 1)",
+   "en": "one column longer each step",
+   "zh": "每一步多一列",
+   "where": "Top-k sampling"
+  },
+  {
+   "step": "model-6",
+   "t": "39:33",
+   "code": "while x.size(1) < max_length: …",
+   "shape": "(B, T) → (B, max_length)",
+   "en": "the loop stops at 30 tokens a row",
+   "zh": "迴圈在每行 30 個 token 時停",
+   "where": "Top-k sampling"
+  },
+  {
+   "step": "model-6",
+   "t": "39:41",
+   "code": "x[i, :max_length].tolist()",
+   "shape": "(B, max_length) → (max_length)",
+   "en": "one row, decoded to text",
+   "zh": "一行，解碼成文字",
+   "where": "Top-k sampling"
+  },
+  {
+   "step": "s2",
+   "t": "1:29:46",
+   "code": "lm_head: (B, T, C) @ (C, V)",
+   "shape": "(B, T, V), 768 × 50,257 weights",
+   "en": "the largest matrix multiplication in the model",
+   "zh": "模型中最大的矩陣乘法",
+   "where": "Tensor Cores, timing the code, TF32 precision, 333ms"
+  },
+  {
+   "step": "s2",
+   "t": "1:33:04",
+   "code": "B, T = 16, 1024",
+   "shape": "16,384 tokens a step",
+   "en": "a real workload: tokens per step = B·T",
+   "zh": "真實的工作量：每步 token 數 = B·T",
+   "where": "Tensor Cores, timing the code, TF32 precision, 333ms"
+  },
+  {
+   "step": "s2",
+   "t": "2:02:15",
+   "code": "att at T = 1,024",
+   "shape": "(B, nh, 1024, 1024): 1,048,576 numbers a head, a row",
+   "en": "the T × T table flash attention never writes to memory",
+   "zh": "flash attention 從不寫入記憶體的 T × T 表",
+   "where": "flash attention, 96ms"
+  },
+  {
+   "step": "s2",
+   "t": "2:05:09",
+   "code": "y = F.scaled_dot_product_attention(q, k, v, is_causal=True)",
+   "shape": "3 × (B, nh, T, hs) → (B, nh, T, hs)",
+   "en": "replaces four lines; the same shapes and the same y",
+   "zh": "取代四行程式；形狀相同，y 也相同",
+   "where": "flash attention, 96ms"
+  },
+  {
+   "step": "s2",
+   "t": "2:09:27",
+   "code": "GPT(GPTConfig(vocab_size=50304)): wte.weight",
+   "shape": "(50,304, C)",
+   "en": "50,304 = 128 × 393, a nicer number; the extra rows belong to no token",
+   "zh": "50,304 = 128 × 393，較好的數字；多出的行不屬於任何 token",
+   "where": "nice/ugly numbers. vocab size 50257 → 50304, 93ms"
+  },
+  {
+   "step": "s2",
+   "t": "2:10:01",
+   "code": "logits = model(idx)",
+   "shape": "(B, T) → (B, T, 50,304)",
+   "en": "47 extra scores per position, which training pushes towards zero probability",
+   "zh": "每個位置多 47 個分數，訓練會把它們的機率推向零",
+   "where": "nice/ugly numbers. vocab size 50257 → 50304, 93ms"
+  },
+  {
+   "step": "s3",
+   "t": "2:16:23",
+   "code": "GPT-3: block_size = 2048",
+   "shape": "(2048, C)",
+   "en": "GPT-3's context is twice as long: a bigger position table",
+   "zh": "GPT-3 的上下文長一倍：位置表更大",
+   "where": "SECTION 3: hyperpamaters, AdamW, gradient clipping"
+  },
+  {
+   "step": "s3",
+   "t": "2:30:14",
+   "code": "p.dim() >= 2: decay; p.dim() < 2: no decay",
+   "shape": "50 tensors decayed, 98 not (121,344 parameters)",
+   "en": "the shape decides: matrices and embeddings get weight decay, biases and LayerNorm do not",
+   "zh": "由形狀決定：矩陣和嵌入有 weight decay，bias 和 LayerNorm 沒有",
+   "where": "batch size schedule, weight decay, FusedAdamW, 90ms"
+  },
+  {
+   "step": "s3",
+   "t": "2:37:12",
+   "code": "grad_accum_steps = total_batch_size // (B * T * ddp_world_size)",
+   "shape": "2**19 = 524,288; B 16, T 1,024, 1 GPU → 32",
+   "en": "the batch GPT-3 used, built from 32 micro-batches of (16, 1024)",
+   "zh": "GPT-3 用的批次，由 32 個 (16, 1024) 小批次組成",
+   "where": "gradient accumulation"
+  },
+  {
+   "step": "s3",
+   "t": "2:40:02",
+   "code": "net(x[i]) for i in range(4)",
+   "shape": "(4, 16) → (1)",
+   "en": "one example at a time; loss / 4 makes the summed gradients equal the batch's",
+   "zh": "一次一個例子；loss / 4 令加總的梯度等於整批的梯度",
+   "where": "gradient accumulation"
+  },
+  {
+   "step": "s3",
+   "t": "2:44:21",
+   "code": "loss = loss / grad_accum_steps; loss_accum += loss.detach()",
+   "shape": "() → ()",
+   "en": "cross_entropy already averages over B·T; accumulation sums, so divide",
+   "zh": "cross_entropy 已對 B·T 取平均；累積是相加，所以要除",
+   "where": "gradient accumulation"
+  },
+  {
+   "step": "s3",
+   "t": "2:52:36",
+   "code": "DDP: grad_accum_steps with 8 GPUs",
+   "shape": "B 16 → 4; B 64 → 1",
+   "en": "each GPU does (B, T) per micro-step; 8 of them share the 524,288",
+   "zh": "每張 GPU 每個小步做 (B, T)；8 張分擔 524,288",
+   "where": "distributed data parallel (DDP)"
+  },
+  {
+   "step": "s3",
+   "t": "2:57:32",
+   "code": "current_position = B * T * process_rank; += B * T * num_processes",
+   "shape": "rank 3 starts at 196,608, every rank moves 524,288",
+   "en": "the ranks read interleaved, non-overlapping (B, T) chunks",
+   "zh": "各 rank 讀交錯、不重疊的 (B, T) 區塊",
+   "where": "distributed data parallel (DDP)"
+  },
+  {
+   "step": "s3",
+   "t": "3:15:46",
+   "code": "tokens = [eot] + enc.encode_ordinary(doc) → np.uint16",
+   "shape": "(n + 1) uint16",
+   "en": "each document starts with <|endoftext|>; ids < 2**16 fit in 2 bytes",
+   "zh": "每份文件以 <|endoftext|> 開頭；id 小於 2**16，用 2 個位元組就夠",
+   "where": "datasets used in GPT-2, GPT-3, FineWeb (EDU)"
+  },
+  {
+   "step": "s3",
+   "t": "3:17:03",
+   "code": "shard_size = int(1e8)",
+   "shape": "100,000,000 tokens a shard, 100 shards = 10,000,000,000",
+   "en": "the 10B-token sample in fixed-size files; shard 0 is validation",
+   "zh": "10B token 的樣本存成固定大小的檔案；第 0 個分片是驗證集",
+   "where": "datasets used in GPT-2, GPT-3, FineWeb (EDU)"
+  },
+  {
+   "step": "s3",
+   "t": "3:18:20",
+   "code": "torch.tensor(np.load(f), dtype=torch.long)",
+   "shape": "(n + 1) int64",
+   "en": "the same shape, but long ids, which nn.Embedding needs",
+   "zh": "形狀相同，但換成 nn.Embedding 需要的 long id",
+   "where": "datasets used in GPT-2, GPT-3, FineWeb (EDU)"
+  },
+  {
+   "step": "s3",
+   "t": "3:19:14",
+   "code": "max_steps, warmup_steps",
+   "shape": "19,073 and 715",
+   "en": "10B tokens and 375M tokens, in steps of 524,288",
+   "zh": "10B 和 375M 個 token，以每步 524,288 計",
+   "where": "datasets used in GPT-2, GPT-3, FineWeb (EDU)"
+  },
+  {
+   "step": "s3",
+   "t": "3:23:44",
+   "code": "val: 20 micro-batches, loss / val_loss_steps",
+   "shape": "20 × (B, T) → ()",
+   "en": "one validation number from the same 20 batches each time",
+   "zh": "每次由同樣 20 個批次得到一個驗證數字",
+   "where": "validation data split, validation loss, sampling revive"
+  },
+  {
+   "step": "s3",
+   "t": "3:36:04",
+   "code": "tokens, mask = render_example(example)",
+   "shape": "(4, T)",
+   "en": "4 rows: the context, then one ending each, padded to the longest (mask the same shape)",
+   "zh": "4 行：上下文加上各自的結尾，補齊到最長的一行（mask 形狀相同）",
+   "where": "evaluation: HellaSwag, starting the run"
+  },
+  {
+   "step": "s3",
+   "t": "3:36:42",
+   "code": "logits = model(tokens)",
+   "shape": "(4, T) → (4, T, V)",
+   "en": "the 4 options as one batch",
+   "zh": "4 個選項當成一個批次",
+   "where": "evaluation: HellaSwag, starting the run"
+  },
+  {
+   "step": "s3",
+   "t": "3:36:42",
+   "code": "shift_logits = logits[..., :-1, :].contiguous()",
+   "shape": "(4, T, V) → (4, T − 1, V)",
+   "en": "the last position predicts nothing we have",
+   "zh": "最後一個位置預測的東西不在資料中",
+   "where": "evaluation: HellaSwag, starting the run"
+  },
+  {
+   "step": "s3",
+   "t": "3:36:42",
+   "code": "shift_tokens = tokens[..., 1:].contiguous()",
+   "shape": "(4, T) → (4, T − 1)",
+   "en": "each position's answer",
+   "zh": "每個位置的答案",
+   "where": "evaluation: HellaSwag, starting the run"
+  },
+  {
+   "step": "s3",
+   "t": "3:36:42",
+   "code": "shift_logits.view(-1, shift_logits.size(-1))",
+   "shape": "(4, T − 1, V) → (4·(T − 1), V)",
+   "en": "flattened for cross_entropy, as in training",
+   "zh": "與訓練時一樣，攤平給 cross_entropy",
+   "where": "evaluation: HellaSwag, starting the run"
+  },
+  {
+   "step": "s3",
+   "t": "3:36:42",
+   "code": "F.cross_entropy(…, reduction='none')",
+   "shape": "(4·(T − 1), V), (4·(T − 1)) → (4·(T − 1))",
+   "en": "one loss per position, not their average",
+   "zh": "每個位置一個損失，不取平均",
+   "where": "evaluation: HellaSwag, starting the run"
+  },
+  {
+   "step": "s3",
+   "t": "3:36:42",
+   "code": "shift_losses.view(tokens.size(0), -1)",
+   "shape": "(4·(T − 1)) → (4, T − 1)",
+   "en": "back into the 4 rows",
+   "zh": "放回 4 行",
+   "where": "evaluation: HellaSwag, starting the run"
+  },
+  {
+   "step": "s3",
+   "t": "3:36:42",
+   "code": "(shift_losses * shift_mask).sum(dim=1) / shift_mask.sum(dim=1)",
+   "shape": "(4, T − 1), (4, T − 1) → (4)",
+   "en": "the average loss over each ending's own tokens",
+   "zh": "每個結尾自己的 token 上的平均損失",
+   "where": "evaluation: HellaSwag, starting the run"
+  },
+  {
+   "step": "s3",
+   "t": "3:36:42",
+   "code": "avg_loss.argmin()",
+   "shape": "(4) → ()",
+   "en": "the ending the model finds most likely",
+   "zh": "模型認為最可能的結尾",
+   "where": "evaluation: HellaSwag, starting the run"
+  },
+  {
+   "step": "s3",
+   "t": "3:41:15",
+   "code": "torch.tensor(num_correct_norm); dist.all_reduce(…, SUM)",
+   "shape": "()",
+   "en": "a count from every GPU, summed",
+   "zh": "每張 GPU 的計數加總",
+   "where": "evaluation: HellaSwag, starting the run"
+  },
+  {
+   "step": "s4",
+   "t": "3:48:46",
+   "code": "4 epochs",
+   "shape": "4 × 19,073 = 76,292 steps",
+   "en": "the same (B, T) batches, 40B tokens",
+   "zh": "同樣的 (B, T) 批次，共 40B 個 token",
+   "where": "SECTION 4: results in the morning! GPT-2, GPT-3 repro"
+  },
+  {
+   "step": "s4",
+   "t": "3:52:11",
+   "code": "GPT-3's context: T = 2048, B = 32",
+   "shape": "32 × 2,048 = 65,536 = 64 × 1,024",
+   "en": "double T, halve B: the same tokens a step",
+   "zh": "T 加倍、B 減半：每步 token 數不變",
+   "where": "SECTION 4: results in the morning! GPT-2, GPT-3 repro"
+  },
+  {
+   "step": "s4",
+   "t": "3:54:13",
+   "code": "optimizer.state_dict(): exp_avg, exp_avg_sq",
+   "shape": "(3C, C) → (3C, C)",
+   "en": "AdamW keeps two numbers per parameter, in its shape: a checkpoint must save them to resume",
+   "zh": "AdamW 每個參數存兩個數，形狀相同：要續訓，checkpoint 必須存下它們",
+   "where": "SECTION 4: results in the morning! GPT-2, GPT-3 repro"
+  }
+ ]
+}
