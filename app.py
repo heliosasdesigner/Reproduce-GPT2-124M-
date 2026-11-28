@@ -691,5 +691,32 @@ position, one score for every possible next token, which a softmax turns into pr
 gives B × T predictions; `idx` (5, 8) gives logits (5, 8, 50,257).
 有兩點要更正。`forward` 不建立任何東西：`__init__` 造好所有部件，`forward` 是數據流過它們的路線；`__init__` 是零件，`forward` 是接線。多出來的維度是詞彙表：
 `logits` 是 (B, T, 50,257)，每個位置對每一個可能的下一個 token 給一個分數；T 是上下文，輸出時仍是 T。每個位置都預測自己的下一個 token。
+
+**11. Karpathy takes the first 24 GPT-2 tokens and views them as 4 × 6, then makes the labels in the same shape. Is the 4 the channels, and why the same shape?** ([video 48:39]({VIDEO}&t=2919s))
+The 4 is B, the batch: 4 independent rows; the 6 is T, the positions in each row. C, the channels, appears only after `wte` (each token becomes 768 numbers:
+(4, 6, 768)). `.view(4, 6)` copies nothing; it reads every 6 tokens as a row. The labels have x's shape because `forward` predicts at every cell, so every
+cell needs an answer: the next token in the text. Load B·T + 1 = 25 tokens so the last cell has one too; `x = buf[:-1]` and `y = buf[1:]`, both `.view(4, 6)`.
+y is the text shifted left by one, made from the same buffer at the same time, and `y[b, t]` is the answer for `x[b, t]`: x[0, 2] is `:` and y[0, 2] is the
+newline, 198. One 4 × 6 batch is 24 predictions against 24 answers.
+4 是 B（批次，4 條獨立的行），6 是 T（每行的位置數）；C（channel）要經過 `wte` 才出現。每一格都作預測，所以每一格都要答案：文字裡的下一個 token。
+多載入一個（25 個），`x = buf[:-1]`、`y = buf[1:]`，同時由同一個 buffer 得到；`y[b, t]` 就是 `x[b, t]` 的答案。
+
+**12. Too many batches cut the sentences, because attention works only inside each batch: 4 batches, 4 separate attention pools?** ([video 48:25]({VIDEO}&t=2905s))
+Right about the pools, but it is 1 batch of 4 rows. The rows never see each other: change every token of row 0 and the other rows' logits move by 0, while
+row 0's own move by 2.56 (the control). So a row boundary does cut the text: row 1 starts at " proceed" without "Before we". But the number of rows, B, shortens
+nothing; the row length, T, limits the context, and the loader still uses all 338,025 tokens (every 2,640 batches of 4 × 32). With the tokens per batch fixed,
+more rows would mean shorter rows, which is why GPT-2 keeps T at the full 1,024 (about 3,380 characters here) and lets B change with memory: for 4,096 tokens,
+4 × 1,024 learns longer passages than 64 × 64. Each row also trains every context length from 1 to T, as generation needs.
+「各自分開的池」說對了，但這是 1 個批次、4 行：行與行互相看不見，所以行邊界確實切斷文字。可是限制上下文的是行長 T，不是行數 B；數據也沒有變少。
+所以 GPT-2 把 T 定在 1,024，調整的是 B：同樣 4,096 個 token，4 × 1,024 學得到比 64 × 64 更長的段落。
+
+**13. At some step the batches are joined into one longer dense layer, for the feed-forward or the gradient, so the links are not cut?** ([video 52:53]({VIDEO}&t=3173s))
+No: the rows are never joined back into one context. They meet in two places. The loss: `logits.view(-1, 50257)` turns (4, 6, 50,257) into (24, 50,257),
+which only lines 24 predictions up against 24 answers (row b·6 + t is `logits[b, t]`); the MLP likewise applies one set of weights to each token on its own.
+The gradient: all rows share the weights, so their corrections add up. The batch's gradient equals the average of the 4 rows' own gradients to 6.0e-08,
+while row 0's alone is off by 5.7e-02 (block 0's `c_fc`). Like 4 students writing in separate rooms (no shared context) whose corrections the teacher averages
+into one update of the same textbook (shared weights). What each row learns is kept in the weights; only the text before a row's first token is lost.
+不是：行與行從不會接回同一個上下文。它們只在兩處交會：損失（把 24 個預測排好對著 24 個答案，取平均）和梯度（共用權重，整批梯度 = 4 行梯度的平均）。
+好比 4 個學生在不同房間考試（沒有共享上下文），老師把批改平均後更新同一本課本（共享權重）。
 """)
     st.markdown("**Not yet covered · 尚未涵蓋**: Section 2 (making it fast), Section 3 (training like GPT-3), Section 4 (results).")
