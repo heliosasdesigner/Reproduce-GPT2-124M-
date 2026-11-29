@@ -728,6 +728,7 @@ with t_speed:
     st.markdown("**NVIDIA A100 against Apple M2 Max: the official figures · 官方規格對比**")
     st.dataframe(pd.DataFrame([
         dict(item="matrix units", nvidia_a100_80gb_sxm="Tensor Cores (TF32, bfloat16, float16)", apple_m2_max="none in the M2's GPU (the M5, Oct 2025, adds a Neural Accelerator per GPU core)"),
+        dict(item="float64 (FP64)", nvidia_a100_80gb_sxm="9.7 TFLOPS (19.5 on FP64 Tensor Cores)", apple_m2_max="not on the GPU: Metal has no 64-bit float (the CPU can)"),
         dict(item="float32", nvidia_a100_80gb_sxm="19.5 TFLOPS", apple_m2_max="not published by Apple"),
         dict(item="TF32", nvidia_a100_80gb_sxm="156 TFLOPS", apple_m2_max="no such format"),
         dict(item="bfloat16 / float16", nvidia_a100_80gb_sxm="312 TFLOPS", apple_m2_max="not published; no Tensor Cores"),
@@ -755,6 +756,7 @@ with t_speed:
     xv = st.number_input("a number", value=0.1, format="%.10g", key="fmt_x")
     x32 = torch.tensor([xv], dtype=torch.float32)
     st.dataframe(pd.DataFrame([dict(format=n, value_kept=f"{v:.10g}", exponent_bits=e, mantissa_bits=m, gap_after_1=f"{g:.3g}", largest=f"{mx:.3g}") for n, v, e, m, g, mx in [
+        ("float64 (CPU only on a Mac)", torch.tensor([xv], dtype=torch.float64).item(), 11, 52, torch.finfo(torch.float64).eps, torch.finfo(torch.float64).max),
         ("float32", x32.item(), 8, 23, torch.finfo(torch.float32).eps, torch.finfo(torch.float32).max),
         ("TF32 (emulated)", tf32(x32).item(), 8, 10, 2 ** -10, torch.finfo(torch.float32).max),
         ("bfloat16", x32.to(torch.bfloat16).item(), 8, 7, torch.finfo(torch.bfloat16).eps, torch.finfo(torch.bfloat16).max),
@@ -1007,5 +1009,15 @@ runs and sampling, after checking one gradient against the CPU. Train for real o
 rented A100 or H100 with bfloat16. Apple's own framework, MLX, is built for Apple's GPUs; it was not tested here.
 完整訓練：對，不要用 Mac（20 天，而且 PyTorch 2.1.2 的 mps 梯度有錯）。但精度已實測：float32 可用；float16 可用但不更快（沒有 Tensor Core）；bfloat16 不支援；沒有 TF32。
 Mac 用來寫模型、查形狀、比對 logits、過擬合測試；真正訓練用 NVIDIA GPU。
+""")
+    st.markdown("""
+**24. Before speed, precision: does Apple provide FP64? Can I switch the Apple GPU to FP64?** (the 5 · Speed tab)
+No: Metal, the layer under PyTorch's `mps`, has no 64-bit float type, and PyTorch refuses ("the MPS framework doesn't support float64"). float64 runs on a
+Mac's CPU (on the study page's M2 Max 0.395 TFLOPS against 1.41 in float32, 3.6× slower); the A100 has 9.7 TFLOPS, 19.5 on its FP64 Tensor Cores.
+For training GPT, more precision is not the first priority: float64 keeps 52 mantissa bits, bfloat16 only 7, and GPT-2 trains well in bfloat16. Each
+gradient comes from one random batch and is noisy far beyond float32's rounding (one row's gradient differs from the batch's by 5.7e-02; float32 rounding
+moves it by 6.0e-08); mixed precision keeps float32 where rounding could pile up (weights, gradients, the sums inside matmuls, softmax, LayerNorm, loss); and
+on the A100 bfloat16 is 16 to 32× faster than float64 and holds four times as many numbers. float64 is for scientific computing and for checking results.
+Apple GPU 不能用 FP64（Metal 沒有 64 位元浮點），CPU 可以但較慢。訓練 GPT 時精度不是首要：批次雜訊遠大於 float32 的捨入，需要精度的地方混合精度仍用 float32。
 """)
     st.markdown("**Not yet covered in the tabs · 分頁尚未涵蓋**: Section 2 (making it fast), Section 3 (training like GPT-3), Section 4 (results); the Recipe tab already lists their steps and checks.")
