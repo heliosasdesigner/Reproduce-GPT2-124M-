@@ -892,5 +892,13 @@ logits (B, T, 50,257) -> softmax -> -ln p(target) -> loss
 Two corrections: no weight changes during the forward pass (attention and the MLP only transform vectors; weights change in `optimizer.step()` after
 backward), and the loss compares the logits from this last end with the target token, not x. In backward, the gradient reaches the table from both ends.
 共用的只有 `wte`。另一端是最後的 `lm_head`：每個位置的 h（768 個數）與表的每一行做點積，得到 50,257 個分數（logits）。前向傳播不改權重；損失比較的是 logits 與目標 token。
+
+**22. The 2 in (2 · n_layer)^−0.5 is there because each block has two parts, attention and the feed-forward. If an architecture puts another part inside, a CNN layer say, would the number be other than 2?** ([video 1:13:47]({VIDEO}&t=4427s))
+Yes. It counts how many times each block adds into the residual stream, since every addition adds its variance. Three branches per block (attention,
+a convolution, an MLP) make N = 3 × 12 = 36 and a scale of 36^−0.5 = 0.167. Keeping GPT-2's 24 would leave the stream about √(36/24) = 1.22 times too wide
+(measured on 36 random 768-number vectors: 1.28, against 1.05 with the right count). Flag only the layer that writes into the stream (each branch's last
+projection, `NANOGPT_SCALE_INIT`), and count every branch that adds. Such models exist: the 2017 Transformer's decoder adds three times per block, and the
+Conformer speech model puts a convolution module in every block.
+會。這個數數的是每個 block 往殘差流加了幾次。三個分支就是 N = 3 × 12 = 36、縮放 0.167；仍用 24 的話，殘差流會寬約 1.22 倍。只標記寫進殘差流的那一層。
 """)
     st.markdown("**Not yet covered in the tabs · 分頁尚未涵蓋**: Section 2 (making it fast), Section 3 (training like GPT-3), Section 4 (results); the Recipe tab already lists their steps and checks.")
