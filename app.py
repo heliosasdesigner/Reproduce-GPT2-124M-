@@ -855,5 +855,15 @@ initial loss (close to ln V); stop saturated units; look inside at activations, 
 collects them with this video's own checks (logits against OpenAI's, honest timing, speed-ups that leave the loss alone, evaluating the reference first),
 each with this model's number.
 在 makemore 系列（Build GPT 研習頁）：先過擬合一個批次、再小批次、再找學習率；切分訓練/開發/測試；修正初始損失；避免飽和；看更新與數據比（約 1e-3）。「做法」分頁已把它們連同本片的檢查集中成一張清單。
+
+**19. "Attention Is All You Need" (section 3.4, citing reference [30]) ties the embedding because tokens with a similar meaning should get similar probabilities. How does one shared table do that?** ([video 1:06:14]({VIDEO}&t=3974s), around 1:08:16)
+The top layer scores candidate token j with a dot product, h · w_j, between the last vector h and row j of `lm_head`. Tying makes that row the token's own
+embedding, so score_j = h · e_j, and two tokens' scores differ by h · (e_a − e_b): small when their rows are close. On OpenAI's weights " Monday" and
+" Tuesday" have rows with cosine 0.89 (random pairs 0.27); after "The meeting has been moved to next" they get 3.1% and 4.1%, while " cat" gets
+0.000044%. So "near at the input" becomes "similar probability at the output" by itself, and the similarity is learned once instead of twice. Training
+gains too: the classifier's gradient reaches all 50,257 rows at every step, the input lookup only the 67 tokens of a 4 × 32 batch; tied, every row
+gets both. The idea is Press and Wolf, "Using the Output Embedding to Improve Language Models" (2017).
+頂層用點積 h · w_j 替候選 token 打分；共用後 w_j 就是該 token 自己的嵌入 e_j，所以兩個 token 的分數差是 h · (e_a − e_b)，兩行相近時差就小：
+Monday 與 Tuesday 的行餘弦 0.89，機率 3.1% 與 4.1%，cat 只有 0.000044%。輸入端相近自然變成輸出端機率相近；分類器的梯度還會到達每一行。
 """)
     st.markdown("**Not yet covered in the tabs · 分頁尚未涵蓋**: Section 2 (making it fast), Section 3 (training like GPT-3), Section 4 (results); the Recipe tab already lists their steps and checks.")
