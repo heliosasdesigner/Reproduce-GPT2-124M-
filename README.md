@@ -16,7 +16,11 @@ So far it covers Section 1 of the video (0:00 – 1:22:18). Sections 2 to 4 will
 | 4 · Train | Make batches from tiny Shakespeare. Check the loss at the start against ln 50257, overfit one batch, train on fresh batches (DataLoaderLite), check weight tying, and look at the std 0.02 init and the residual scaling. |
 | Study notes | One line per step, in English and Traditional Chinese, your questions, and the shapes Sections 2 to 4 will need. |
 
-Every tab opens with a **Shape** table: each line of the video's code that makes or changes a tensor's shape, with the shape before and after. A wrong reshape often runs without an error, so these are worth checking before you write the code. The table comes from `shapes.json`, which is measured by replaying that code on the real model and checked against the shapes read off the video (102 rows, all four sections).
+Every tab opens with a **Shape** table: each line of the video's code that makes or changes a tensor's shape, with the shape before and after. A wrong reshape often runs without an error, so these are worth checking before you write the code. The table comes from `shapes.json`, which is measured by replaying that code on the real model and checked against the shapes read off the video (104 rows, all four sections).
+
+The **Recipe** tab (`RECIPE.md`) turns all four sections of the video into steps to repeat, on GPT-2 or on another open-weight model, each with how to check it and what usually goes wrong, and ends with Karpathy's checks in one list.
+
+The Train tab also opens `optimizer.step()`: torch.optim's own SGD, Adam and AdamW run on a two-weight valley, with each step's gradient, m and v, and a Play button that draws the three paths.
 
 ## Run it
 
@@ -33,7 +37,7 @@ Check the app, from the repository folder:
 python test_app.py
 ```
 
-The test asserts the 124,439,808 parameter count. It then renders every tab headlessly, before and after loading the weights. It checks the paper's table against the counts, that every row of `shapes.json` shows in exactly one Shape table, times three full-size training steps, checks that our logits match Hugging Face's, and runs a short training and sampling.
+The test asserts the 124,439,808 parameter count. It then renders every tab headlessly, before and after loading the weights. It checks the paper's table against the counts, that every row of `shapes.json` shows in exactly one Shape table, that Adam's weight decay ends near the L2 minimum while AdamW's does not (and that the two match with no decay), times three full-size training steps, checks that our logits match Hugging Face's, and runs a short training and sampling.
 
 ## Downloads at runtime (nothing large is stored here)
 

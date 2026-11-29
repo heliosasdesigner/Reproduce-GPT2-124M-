@@ -43,7 +43,8 @@ assert not re.search(r"^\s*(from|import) transformers", (here / "app.py").read_t
 
 at = AppTest.from_file("app.py", default_timeout=900).run()
 assert not at.exception, at.exception
-assert [t.label for t in at.tabs] == ["1 · Target", "2 · Model", "3 · Sample", "4 · Train", "Study notes · 筆記"]
+assert [t.label for t in at.tabs] == ["1 · Target", "2 · Model", "3 · Sample", "4 · Train", "Recipe · 做法", "Study notes · 筆記"]
+assert any("Overfit one batch" in m.value and "Karpathy's checks, in one list" in m.value for m in at.markdown), "the Recipe tab is empty"
 # The paper's Table 2: counted with GPT-1's vocabulary, each size rounds to the printed number; the true count does not (control)
 paper = next(d.value for d in at.dataframe if "paper, Table 2" in d.value.columns)
 for printed, guess, true in paper[["paper, Table 2", "with GPT-1's 40,478 tokens", "counted here"]].itertuples(index=False):
@@ -75,6 +76,16 @@ boxes = [d.value for d in at.dataframe if "shape" in d.value.columns and "code" 
 got = sorted(c + s for b in boxes for c, s in zip(b["code"], b["shape"]))
 assert len(boxes) == 5 and got == want, (len(boxes), len(got), len(want))
 assert "(B, T, C) → (B, T, 3C)" in set(boxes[1]["shape"]), "the Model tab's box has no c_attn row"
+# SGD, Adam, AdamW (torch.optim's own): with wd 0.1 Adam ends near the L2 minimum h·c/(h + wd); AdamW does not (control); with wd 0 they are equal
+def opt_end():
+    d = next(d.value for d in at.dataframe if "m (exp_avg)" in d.value.columns)
+    return {r["optimizer"]: [float(x) for x in r["w after"].strip("()").split(", ")] for _, r in d.iterrows()}
+end, l2 = opt_end(), [h * c / (h + 0.1) for h, c in ((0.02, 3), (4, 2))]
+assert max(abs(a - b) for a, b in zip(end["Adam"], l2)) < 0.05 and abs(end["AdamW"][0] - l2[0]) > 1, (end, l2)
+at.slider(key="opt_wd").set_value(0.0).run()
+assert not at.exception, at.exception
+end0 = opt_end()
+assert end0["Adam"] == end0["AdamW"] != end["Adam"], end0
 at.button(key="speed_btn").click().run()
 assert not at.exception, at.exception
 tok_s = float(next(m.value for m in at.metric if m.label.startswith("tokens per second")).replace(",", ""))

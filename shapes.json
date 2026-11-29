@@ -450,6 +450,24 @@
    "where": "Overfit one batch"
   },
   {
+   "step": "train-optim",
+   "t": "57:37",
+   "code": "optimizer.step(): m = state['exp_avg']",
+   "shape": "(3C, C) → (3C, C)",
+   "en": "AdamW's first buffer: one number per weight, in its parameter's shape",
+   "zh": "AdamW 的第一個緩衝：每個權重一個數，與參數同形狀",
+   "where": "SGD, Adam, AdamW"
+  },
+  {
+   "step": "train-optim",
+   "t": "57:37",
+   "code": "optimizer.step(): v = state['exp_avg_sq']",
+   "shape": "(3C, C) → (3C, C)",
+   "en": "AdamW's second buffer: one number per weight, in its parameter's shape",
+   "zh": "AdamW 的第二個緩衝：每個權重一個數，與參數同形狀",
+   "where": "SGD, Adam, AdamW"
+  },
+  {
    "step": "model-4",
    "t": "30:05",
    "code": "sd[k].copy_(sd_hf[k].t())  # attn.c_attn.weight",

@@ -11,6 +11,7 @@ import pathlib
 import time
 import urllib.request
 
+import altair as alt
 import pandas as pd
 import streamlit as st
 import torch
@@ -106,6 +107,51 @@ with st.sidebar:
 st.title("Let's reproduce GPT-2 (124M)")
 st.markdown(f"Runnable notes for [Karpathy's lecture]({VIDEO}), Section 1: the target, the model, and the first training loop. "
             "Every number here is computed when you run it. · 第一節：目標、模型、第一個訓練迴圈；每個數字都在你執行時計算。")
+VALLEY = {"h": [0.02, 4.0], "c": [3.0, 2.0], "w0": [-2.5, -1.0], "steps": 100}  # the study page's examples.json "optim" valley
+
+
+@st.cache_data
+def valley_runs(lr_sgd, lr_adam, wd, beta2):
+    """torch.optim's own SGD, Adam and AdamW on L = ½ Σ h (w − c)²: each step's w, gradient, m, v, and the w it led to."""
+    h, c = torch.tensor(VALLEY["h"], dtype=torch.float64), torch.tensor(VALLEY["c"], dtype=torch.float64)
+    out = {}
+    for name, make in [("SGD", lambda p: torch.optim.SGD(p, lr=lr_sgd, weight_decay=wd)),
+                       ("Adam", lambda p: torch.optim.Adam(p, lr=lr_adam, betas=(0.9, beta2), weight_decay=wd)),
+                       ("AdamW", lambda p: torch.optim.AdamW(p, lr=lr_adam, betas=(0.9, beta2), weight_decay=wd))]:
+        w = torch.tensor(VALLEY["w0"], dtype=torch.float64, requires_grad=True)
+        opt, rows = make([w]), []
+        for _ in range(VALLEY["steps"]):
+            before = w.detach().clone()
+            opt.zero_grad()
+            (0.5 * (h * (w - c) ** 2).sum()).backward()
+            g = w.grad.clone()
+            opt.step()
+            st_ = opt.state[w]  # SGD without momentum keeps no m or v
+            rows.append({"w": before.tolist(), "g": g.tolist(), "m": st_.get("exp_avg", torch.tensor([])).tolist(),
+                         "v": st_.get("exp_avg_sq", torch.tensor([])).tolist(), "w1": w.detach().tolist()})
+        out[name] = rows
+    return out
+
+
+def valley_chart(runs, t, wd):
+    """The valley's contours, each optimizer's path up to step t, the minimum, and (with wd) the L2 minimum."""
+    X, Y = alt.Scale(domain=[-3, 4]), alt.Scale(domain=[-1.5, 4.5])
+    COLORS = alt.Scale(domain=["SGD", "Adam", "AdamW"], range=["#e45756", "#b279a2", "#4c9be8"])
+    xy = dict(x=alt.X("w1", scale=X, title="w1 (flat)"), y=alt.Y("w2", scale=Y, title="w2 (steep)"))
+    ell = pd.DataFrame([{"level": k, "i": i, "w1": VALLEY["c"][0] + math.sqrt(2 * k / VALLEY["h"][0]) * math.cos(i * math.pi / 60),
+                         "w2": VALLEY["c"][1] + math.sqrt(2 * k / VALLEY["h"][1]) * math.sin(i * math.pi / 60)}
+                        for k in (0.01, 0.05, 0.2, 0.6, 1.5, 4, 10) for i in range(121)])
+    paths = pd.DataFrame([{"optimizer": k, "step": i, "w1": w[0], "w2": w[1]}
+                          for k, r in runs.items() for i, w in enumerate([VALLEY["w0"]] + [x["w1"] for x in r[:t]])])
+    marks = [{"mark": "minimum", "w1": VALLEY["c"][0], "w2": VALLEY["c"][1]}]
+    if wd:
+        marks.append({"mark": "L2 minimum", **{f"w{i + 1}": h * c / (h + wd) for i, (h, c) in enumerate(zip(VALLEY["h"], VALLEY["c"]))}})
+    return (alt.Chart(ell).mark_line(color="gray", opacity=0.35, clip=True).encode(**xy, detail="level", order="i")
+            + alt.Chart(paths).mark_line(clip=True).encode(**xy, color=alt.Color("optimizer", scale=COLORS), order="step")
+            + alt.Chart(paths.groupby("optimizer").tail(1)).mark_circle(size=70, clip=True).encode(**xy, color=alt.Color("optimizer", scale=COLORS))
+            + alt.Chart(pd.DataFrame(marks)).mark_point(size=90, color="gray", clip=True).encode(**xy, shape="mark")).properties(height=380)
+
+
 SHAPES = json.loads((pathlib.Path(__file__).parent / "shapes.json").read_text())["rows"]  # written by the study page's shapes.py
 
 
@@ -119,7 +165,7 @@ def shape_box(steps, label):
                  column_config={"≈ time": st.column_config.TextColumn(width="small"), "shape": st.column_config.TextColumn(width="large")})
 
 
-t_target, t_model, t_sample, t_train, t_notes = st.tabs(["1 · Target", "2 · Model", "3 · Sample", "4 · Train", "Study notes · 筆記"])
+t_target, t_model, t_sample, t_train, t_recipe, t_notes = st.tabs(["1 · Target", "2 · Model", "3 · Sample", "4 · Train", "Recipe · 做法", "Study notes · 筆記"])
 
 # ---------------------------------------------------------------------------------------------------- 1 · Target
 with t_target:
@@ -530,7 +576,7 @@ with t_sample:
 with t_train:
     st.subheader("Batches: x and y from B·T + 1 tokens · 批次")
     chapter(2750, "let’s train: data batches (B,T) → logits (B,T,C)")
-    shape_box({"train-1", "train-2", "train-3", "train-4", "train-5", "train-7"}, "every reshape in this tab · 本頁的每個形狀")
+    shape_box({"train-1", "train-2", "train-3", "train-optim", "train-4", "train-5", "train-7"}, "every reshape in this tab · 本頁的每個形狀")
     if not st.session_state.get("shakes"):
         st.info("The Train tab uses tiny Shakespeare (1.1 MB, from Karpathy's char-rnn repository).")
         if st.button("Get tiny Shakespeare", key="shakes_btn"):
@@ -587,6 +633,37 @@ with t_train:
         chapter(3720, "data loader lite")
         st.caption(f"One epoch with B = 4, T = 32: ⌊{len(tokens):,} / 128⌋ = {len(tokens) // 128:,} batches.")
 
+    st.subheader("Inside optimizer.step(): SGD, Adam and AdamW · 拆開 optimizer.step()")
+    chapter(3402, "optimization loop: overfit a single batch")
+    st.caption("Around 57:04 Karpathy swaps SGD for AdamW and treats it as a black box. Here torch.optim's own SGD, Adam and AdamW run 100 steps on a "
+               "two-weight valley, L = ½(0.02·(w1 − 3)² + 4·(w2 − 2)²): flat in w1, 200 times steeper in w2, starting at (−2.5, −1). "
+               "SGD steps lr × the gradient, so one lr must suit both weights. Adam keeps m (the average gradient) and v (the average squared gradient) "
+               "per weight and steps lr·m̂/(√v̂ + ε), about lr for every weight. Adam's weight_decay adds wd·w to the gradient, so √v̂ divides the decay too; "
+               "AdamW subtracts lr·wd·w on its own first. With wd 0 the two are the same. "
+               "約 57:04 Karpathy 改用 AdamW 並當作黑盒子。這裡用 torch.optim 本身的 SGD、Adam、AdamW 在兩個權重的山谷上跑 100 步："
+               "SGD 每步走 lr × 梯度；Adam 每個權重保留 m 和 v，每步約走 lr；Adam 的 weight_decay 加進梯度，被 √v̂ 一起除；AdamW 先單獨減去 lr·wd·w。")
+    c = st.columns(4)
+    lr_sgd = c[0].slider("SGD lr", 0.05, 0.6, 0.4, 0.05, key="opt_lr_sgd")
+    lr_adam = c[1].slider("Adam, AdamW lr", 0.02, 0.5, 0.1, 0.02, key="opt_lr_adam")
+    wd = c[2].slider("weight decay wd", 0.0, 1.0, 0.1, 0.01, key="opt_wd")
+    beta2 = c[3].select_slider("β2 (0.999 default · 0.95 GPT-3)", [0.95, 0.999], 0.999, key="opt_b2")
+    runs = valley_runs(lr_sgd, lr_adam, wd, beta2)
+    t = st.slider("step t", 1, VALLEY["steps"], VALLEY["steps"], key="opt_t")
+    pic = st.empty()
+    if st.button("▶ Play the steps · 播放", key="opt_play"):
+        for k in range(1, VALLEY["steps"] + 1):
+            pic.altair_chart(valley_chart(runs, k, wd), width="stretch")
+            time.sleep(0.04)
+    else:
+        pic.altair_chart(valley_chart(runs, t, wd), width="stretch")
+    vec = lambda a: "(" + ", ".join(f"{x:.3g}" for x in a) + ")" if a else "none"  # noqa: E731
+    st.dataframe(pd.DataFrame([{"optimizer": k, "w before": vec(r[t - 1]["w"]), "g = ∇L": vec(r[t - 1]["g"]), "m (exp_avg)": vec(r[t - 1]["m"]),
+                                "v (exp_avg_sq)": vec(r[t - 1]["v"]), "Δw": vec([b - a for a, b in zip(r[t - 1]["w"], r[t - 1]["w1"])]),
+                                "w after": vec(r[t - 1]["w1"])} for k, r in runs.items()]), hide_index=True)
+    st.caption(f"Step {t}. m and v are read from optimizer.state, as AdamW keeps them for every weight of the 124M model too: "
+               f"2 × {n_params(random_display_model()):,} × 4 bytes ≈ 1 GB in float32. Gray ×: the minimum (3, 2); with wd, the other gray mark is where L + ½·wd·|w|² is lowest, "
+               "where SGD and Adam head. 灰色標記：最低點，以及（有 wd 時）SGD 和 Adam 走向的 L2 最低點。")
+
     st.subheader("wte and lm_head: one tensor · 權重共用")
     chapter(3974, "parameter sharing wte and lm_head")
     rm = random_display_model()
@@ -614,6 +691,10 @@ with t_train:
         scaled += n_add ** -0.5 * r
     st.caption(f"After {n_add} additions of N(0, 1): std {plain.std():.2f} (√n = {n_add ** 0.5:.2f}); "
                f"with each scaled by n^−0.5 first: {scaled.std():.2f}. GPT-2 has n = 2 × 12 = 24.")
+
+# ---------------------------------------------------------------------------------------------------- Recipe
+with t_recipe:  # the whole video as steps to repeat, each with its check; written by the study page's build_recipe.py
+    st.markdown((pathlib.Path(__file__).parent / "RECIPE.md").read_text())
 
 # ---------------------------------------------------------------------------------------------------- Study notes
 with t_notes:
@@ -737,5 +818,42 @@ while row 0's alone is off by 5.7e-02 (block 0's `c_fc`). Like 4 students writin
 into one update of the same textbook (shared weights). What each row learns is kept in the weights; only the text before a row's first token is lost.
 不是：行與行從不會接回同一個上下文。它們只在兩處交會：損失（把 24 個預測排好對著 24 個答案，取平均）和梯度（共用權重，整批梯度 = 4 行梯度的平均）。
 好比 4 個學生在不同房間考試（沒有共享上下文），老師把批改平均後更新同一本課本（共享權重）。
+
+**14. Karpathy uses AdamW as a black box. How does it compare with Adam and with the basic SGD in the optimisation process?** ([video 56:42]({VIDEO}&t=3402s), around 57:04; the Train tab's SGD, Adam and AdamW valley)
+All three turn the gradient into a step; they differ in how. SGD steps lr × the gradient, so one learning rate has to suit the steepest and the flattest
+weight at once. Adam keeps two running averages per weight, m (the direction, like momentum) and v (the average squared gradient; √v is its typical size),
+and steps lr·m̂/√v̂, about lr for every weight. AdamW is Adam with the weight decay taken out of that division, so every weight shrinks by the same lr·wd per step;
+in Adam the decay is added to the gradient and divided by √v̂ too, so on each step weights with big gradients barely decay. On the valley, after 100 steps
+with no decay, SGD's flat weight is at 0.54 and Adam's at 2.99 (the target is 3); with wd 0.1, Adam ends at (0.48, 1.93), near the L2 minimum that SGD also reaches, and AdamW at (2.42, 1.81):
+it pulls the flat weight less and the steep weight more.
+The price is m and v: two more numbers per weight, about 1 GB for the 124M model in float32.
+三者都把梯度變成一步。SGD 每步走 lr × 梯度，一個學習率要同時遷就最陡和最平的權重。Adam 為每個權重保留 m（方向）和 v（梯度平方的平均），每步走 lr·m̂/√v̂，約 lr。
+AdamW 把權重衰減從 √v̂ 的除法裡拿出來，每個權重每步縮小同樣的 lr·wd；Adam 的衰減則加進梯度、一起被 √v̂ 除，梯度大的權重幾乎不衰減。代價是 m 和 v：124M 模型多約 1 GB。
+
+**15. Is the loop after the optimizer a real training loop? 50 times: zero the gradients, feed the data and labels to get the logits and the loss, backward on the loss, then the optimizer's step?** ([video 56:42]({VIDEO}&t=3402s))
+Yes, that is the order, and those four lines are the core of every training run in the video. Zero first because `loss.backward()` adds into `.grad`.
+But this loop is not yet training: x and y never change, so 50 steps only memorise one batch (10.96 → 0.36 here): the overfit test. Real training changes one line,
+`x, y = loader.next_batch()` inside the loop; Section 3 adds the learning-rate schedule, clipping and accumulation around the same four lines.
+對，順序就是這樣。但 x、y 從不改變，50 步只是背熟一個批次（過擬合測試）；真正訓練只要在迴圈內改成 `x, y = loader.next_batch()`。
+
+**16. `buf.to(device)` must be written `buf = buf.to(device)`: how is that different from moving the whole model, when the device was already detected?** ([video 41:47]({VIDEO}&t=2507s) and 56:42)
+Detecting only picks the name: "cuda" if available, else "mps" on Apple silicon, else "cpu". `model.to(device)` moves the module's parameters in place
+and returns the same module, so the result can be ignored. `buf.to(device)` returns a new tensor on the device and leaves `buf` where it was, so
+without the assignment the first operation with the model fails with a device error ("same device" on CUDA; placeholder storage on mps). Modules move in place; tensors return copies.
+偵測只選定名字。模組 `.to()` 原地搬參數；張量 `.to()` 傳回新張量、原本的不動，所以一定要寫回 `buf = buf.to(device)`。
+
+**17. Because the batch or the number of tokens is small, many tokens stay unused, and that drives the loss down?** ([video 1:02:00]({VIDEO}&t=3720s), around 1:04:57)
+Close, but the cause is the vocabulary, not the batch: tiny Shakespeare uses only 11,706 of GPT-2's 50,257 tokens, so 38,551 never occur. Learning to
+stop predicting them takes the loss from 10.82 (an even guess over all 50,257) to 9.37 (an even guess over the 11,706); learning how often each occurs
+takes it to 6.32, with no context at all. After 50 fresh batches the loss is 6.80, so the fast early fall is these easy gains; learning from context
+is the slow part below 6.32. (OpenAI's trained GPT-2 scores 5.11 on the first batch.)
+原因在詞彙表，不在批次：tiny Shakespeare 只用了 11,706 個 token，38,551 個從不出現。學會不預測它們（10.82 → 9.37）、再學會出現頻率（6.32），都是容易的進步；6.32 以下才是從上下文學習。
+
+**18. Karpathy said to overfit first to check the architecture, and I noted his other checks earlier. Where are they?** ([video 56:42]({VIDEO}&t=3402s))
+In the makemore lectures (the Build GPT study page): overfit one batch, then minibatches, then find a learning rate; split train, dev and test; fix the
+initial loss (close to ln V); stop saturated units; look inside at activations, gradients and the update-to-data ratio near 1e-3. The Recipe tab now
+collects them with this video's own checks (logits against OpenAI's, honest timing, speed-ups that leave the loss alone, evaluating the reference first),
+each with this model's number.
+在 makemore 系列（Build GPT 研習頁）：先過擬合一個批次、再小批次、再找學習率；切分訓練/開發/測試；修正初始損失；避免飽和；看更新與數據比（約 1e-3）。「做法」分頁已把它們連同本片的檢查集中成一張清單。
 """)
-    st.markdown("**Not yet covered · 尚未涵蓋**: Section 2 (making it fast), Section 3 (training like GPT-3), Section 4 (results).")
+    st.markdown("**Not yet covered in the tabs · 分頁尚未涵蓋**: Section 2 (making it fast), Section 3 (training like GPT-3), Section 4 (results); the Recipe tab already lists their steps and checks.")
