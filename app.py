@@ -865,5 +865,14 @@ gains too: the classifier's gradient reaches all 50,257 rows at every step, the 
 gets both. The idea is Press and Wolf, "Using the Output Embedding to Improve Language Models" (2017).
 頂層用點積 h · w_j 替候選 token 打分；共用後 w_j 就是該 token 自己的嵌入 e_j，所以兩個 token 的分數差是 h · (e_a − e_b)，兩行相近時差就小：
 Monday 與 Tuesday 的行餘弦 0.89，機率 3.1% 與 4.1%，cat 只有 0.000044%。輸入端相近自然變成輸出端機率相近；分類器的梯度還會到達每一行。
+
+**20. `wte` and `lm_head` have the same shape, but every element is equal and even the address is the same. One is used before the network, the other after it: why the same values? A loop?** ([video 1:06:14]({VIDEO}&t=3974s), around 1:07:24)
+No loop: the two names point at one object. The values flowing through the model do differ at the two ends: ids (B, T) become vectors (B, T, 768) at the
+bottom, and the last vectors (B, T, 768) become logits (B, T, 50,257) at the top. Those are activations, computed fresh for every input. `wte.weight` and
+`lm_head.weight` are not activations but weights: one fixed 50,257 × 768 table stored in the file, used twice, once by picking rows (`wte[idx]`) and once
+by multiplying (`h @ W.T`). The `state_dict` lists that one tensor under two names, so the comparison compares the table with itself, and `data_ptr()`,
+the memory address, is the same. Training never made a second copy: both gradients were added into the one table, so the names cannot drift apart.
+不是迴圈：兩個名字指向同一個物件。流經模型的激活值在兩端不同；但 `wte.weight` 和 `lm_head.weight` 是權重，是同一張存在檔案裡的表，用了兩次（挑行、相乘），
+所以比較等於拿這張表和自己比。訓練時兩邊梯度都加進這一張表，永遠不會分開。
 """)
     st.markdown("**Not yet covered in the tabs · 分頁尚未涵蓋**: Section 2 (making it fast), Section 3 (training like GPT-3), Section 4 (results); the Recipe tab already lists their steps and checks.")
