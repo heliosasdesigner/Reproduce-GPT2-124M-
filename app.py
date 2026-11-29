@@ -997,5 +997,15 @@ a convolution, an MLP) make N = 3 × 12 = 36 and a scale of 36^−0.5 = 0.167. K
 projection, `NANOGPT_SCALE_INIT`), and count every branch that adds. Such models exist: the 2017 Transformer's decoder adds three times per block, and the
 Conformer speech model puts a convolution module in every block.
 會。這個數數的是每個 block 往殘差流加了幾次。三個分支就是 N = 3 × 12 = 36、縮放 0.167；仍用 24 的話，殘差流會寬約 1.22 倍。只標記寫進殘差流的那一層。
+
+**23. After seeing the specs: I shouldn't train the model on Apple's GPU, right? I don't even know what precision it provides.** (the 5 · Speed tab)
+For a full training run, right: on the study page's M2 Max one pass of 10B tokens would take about 20 days in float32, and with PyTorch 2.1.2 training on
+`mps` gave the CPU's loss but wrong gradients. The precisions are known, though, measured there: float32 works (10.6 TFLOPS); float16 works but is no
+faster (10.9), because the M2's GPU has no Tensor Cores; bfloat16 fails on mps in that PyTorch; TF32 does not exist. The Speed tab's "Measure this machine"
+button shows the same for your own device. Use a Mac for writing the model, checking shapes, comparing logits with Hugging Face, the overfit test, short
+runs and sampling, after checking one gradient against the CPU. Train for real on an NVIDIA GPU: Colab's free T4 with float16 and a gradient scaler, or a
+rented A100 or H100 with bfloat16. Apple's own framework, MLX, is built for Apple's GPUs; it was not tested here.
+完整訓練：對，不要用 Mac（20 天，而且 PyTorch 2.1.2 的 mps 梯度有錯）。但精度已實測：float32 可用；float16 可用但不更快（沒有 Tensor Core）；bfloat16 不支援；沒有 TF32。
+Mac 用來寫模型、查形狀、比對 logits、過擬合測試；真正訓練用 NVIDIA GPU。
 """)
     st.markdown("**Not yet covered in the tabs · 分頁尚未涵蓋**: Section 2 (making it fast), Section 3 (training like GPT-3), Section 4 (results); the Recipe tab already lists their steps and checks.")
