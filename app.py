@@ -874,5 +874,23 @@ by multiplying (`h @ W.T`). The `state_dict` lists that one tensor under two nam
 the memory address, is the same. Training never made a second copy: both gradients were added into the one table, so the names cannot drift apart.
 不是迴圈：兩個名字指向同一個物件。流經模型的激活值在兩端不同；但 `wte.weight` 和 `lm_head.weight` 是權重，是同一張存在檔案裡的表，用了兩次（挑行、相乘），
 所以比較等於拿這張表和自己比。訓練時兩邊梯度都加進這一張表，永遠不會分開。
+
+**21. The shared table is only the token embedding, not the combined x, right? I follow the start (rows become part of x, attention, feed-forward, loss, backward updates the table). What is the other end?** ([video 1:06:14]({VIDEO}&t=3974s))
+Right: only `wte` is shared; `wpe` is added at the bottom and never shared. The other end is the last layer, `lm_head`, after the 12 blocks and `ln_f`:
+each position's final vector h (768 numbers) becomes 50,257 scores with the same table, `logits = h @ wte.weight.T`, one dot product per vocabulary row.
+
+```
+ids (B, T)
+  |  wte: pick row id of the table            <- end 1, the bottom
+tok (B, T, 768) + wpe[pos] (B, T, 768) = x    (wpe is not shared)
+12 blocks: attention (communicate), MLP (think)
+ln_f -> h (B, T, 768)
+  |  lm_head: h @ wte.weight.T                <- end 2, the top: the same table
+logits (B, T, 50,257) -> softmax -> -ln p(target) -> loss
+```
+
+Two corrections: no weight changes during the forward pass (attention and the MLP only transform vectors; weights change in `optimizer.step()` after
+backward), and the loss compares the logits from this last end with the target token, not x. In backward, the gradient reaches the table from both ends.
+共用的只有 `wte`。另一端是最後的 `lm_head`：每個位置的 h（768 個數）與表的每一行做點積，得到 50,257 個分數（logits）。前向傳播不改權重；損失比較的是 logits 與目標 token。
 """)
     st.markdown("**Not yet covered in the tabs · 分頁尚未涵蓋**: Section 2 (making it fast), Section 3 (training like GPT-3), Section 4 (results); the Recipe tab already lists their steps and checks.")
