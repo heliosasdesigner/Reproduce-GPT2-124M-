@@ -43,7 +43,7 @@ assert not re.search(r"^\s*(from|import) transformers", (here / "app.py").read_t
 
 at = AppTest.from_file("app.py", default_timeout=900).run()
 assert not at.exception, at.exception
-assert [t.label for t in at.tabs] == ["1 · Target", "2 · Model", "3 · Sample", "4 · Train", "Recipe · 做法", "Study notes · 筆記"]
+assert [t.label for t in at.tabs] == ["1 · Target", "2 · Model", "3 · Sample", "4 · Train", "5 · Speed", "Recipe · 做法", "Study notes · 筆記"]
 assert any("Overfit one batch" in m.value and "Karpathy's checks, in one list" in m.value for m in at.markdown), "the Recipe tab is empty"
 # The paper's Table 2: counted with GPT-1's vocabulary, each size rounds to the printed number; the true count does not (control)
 paper = next(d.value for d in at.dataframe if "paper, Table 2" in d.value.columns)
@@ -74,7 +74,7 @@ assert "largest difference 0.0e+00" in cap, cap
 want = sorted(r["code"] + r["shape"] for r in json.loads((here / "shapes.json").read_text())["rows"])
 boxes = [d.value for d in at.dataframe if "shape" in d.value.columns and "code" in d.value.columns]
 got = sorted(c + s for b in boxes for c, s in zip(b["code"], b["shape"]))
-assert len(boxes) == 5 and got == want, (len(boxes), len(got), len(want))
+assert len(boxes) == 6 and got == want, (len(boxes), len(got), len(want))
 assert "(B, T, C) → (B, T, 3C)" in set(boxes[1]["shape"]), "the Model tab's box has no c_attn row"
 # SGD, Adam, AdamW (torch.optim's own): with wd 0.1 Adam ends near the L2 minimum h·c/(h + wd); AdamW does not (control); with wd 0 they are equal
 def opt_end():
@@ -86,6 +86,15 @@ at.slider(key="opt_wd").set_value(0.0).run()
 assert not at.exception, at.exception
 end0 = opt_end()
 assert end0["Adam"] == end0["AdamW"] != end["Adam"], end0
+# Speed tab: float16 overflows at 70,000 while bfloat16 keeps it (control: float32 keeps it exactly), and the four timing buttons run
+at.number_input(key="fmt_x").set_value(70000.0).run()
+fmt_t = next(d.value for d in at.dataframe if "value_kept" in d.value.columns).set_index("format")["value_kept"]
+assert fmt_t["float16"] == "inf" and fmt_t["bfloat16"] == "70144" and fmt_t["float32"] == "70000", fmt_t
+at.button(key="sp_spec").click().run()
+assert not at.exception and any("TFLOPS" in str(v) for d in at.dataframe if "result" in d.value.columns for v in d.value["result"]), at.exception
+for key, shows in (("sp_sync", "finished after"), ("sp_fuse", "one kernel"), ("sp_flash", "largest difference"), ("sp_nice", "50,304 rows")):
+    at.button(key=key).click().run()  # each result shows only in the run its button was pressed
+    assert not at.exception and any(shows in c.value for c in at.caption), (key, at.exception)
 at.button(key="speed_btn").click().run()
 assert not at.exception, at.exception
 tok_s = float(next(m.value for m in at.metric if m.label.startswith("tokens per second")).replace(",", ""))
@@ -107,4 +116,4 @@ assert sum(t.value.startswith("> Hello, I'm a language model,") for t in at.text
 at.button(key="gen_rand").click().run()
 assert not at.exception, at.exception
 assert sum(t.value.startswith("> Hello, I'm a language model,") for t in at.text) == 2, "expected 2 random-model samples"
-print(f"ok: 5 tabs render, the paper's 4 sizes fit the GPT-1-vocabulary guess, {tok_s:,.0f} tokens/s at full size, logits match Hugging Face to {logit_diff:.1e}, training and sampling ran")
+print(f"ok: {len(at.tabs)} tabs render, the paper's 4 sizes fit the GPT-1-vocabulary guess, {tok_s:,.0f} tokens/s at full size, logits match Hugging Face to {logit_diff:.1e}, training and sampling ran")

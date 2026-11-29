@@ -18,6 +18,8 @@ So far it covers Section 1 of the video (0:00 – 1:22:18). Sections 2 to 4 will
 
 Every tab opens with a **Shape** table: each line of the video's code that makes or changes a tensor's shape, with the shape before and after. A wrong reshape often runs without an error, so these are worth checking before you write the code. The table comes from `shapes.json`, which is measured by replaying that code on the real model and checked against the shapes read off the video (104 rows, all four sections).
 
+The **5 · Speed** tab covers Section 2: the video's A100 times, a number in float32, TF32 (emulated), bfloat16 and float16, and four buttons that time on your device the mechanism behind each speed-up (honest timing, a fused GELU, the one-call attention, 50,257 against 50,304).
+
 The **Recipe** tab (`RECIPE.md`) turns all four sections of the video into steps to repeat, on GPT-2 or on another open-weight model, each with how to check it and what usually goes wrong, and ends with Karpathy's checks in one list.
 
 The Train tab also opens `optimizer.step()`: torch.optim's own SGD, Adam and AdamW run on a two-weight valley, with each step's gradient, m and v, and a Play button that draws the three paths.

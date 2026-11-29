@@ -666,58 +666,58 @@
    "where": "Top-k sampling"
   },
   {
-   "step": "s2",
+   "step": "speed-2",
    "t": "1:29:46",
    "code": "lm_head: (B, T, C) @ (C, V)",
    "shape": "(B, T, V), 768 × 50,257 weights",
    "en": "the largest matrix multiplication in the model",
    "zh": "模型中最大的矩陣乘法",
-   "where": "Tensor Cores, timing the code, TF32 precision, 333ms"
+   "where": "TF32 and honest timing"
   },
   {
-   "step": "s2",
+   "step": "speed-2",
    "t": "1:33:04",
    "code": "B, T = 16, 1024",
    "shape": "16,384 tokens a step",
    "en": "a real workload: tokens per step = B·T",
    "zh": "真實的工作量：每步 token 數 = B·T",
-   "where": "Tensor Cores, timing the code, TF32 precision, 333ms"
+   "where": "TF32 and honest timing"
   },
   {
-   "step": "s2",
+   "step": "speed-5",
    "t": "2:02:15",
    "code": "att at T = 1,024",
    "shape": "(B, nh, 1024, 1024): 1,048,576 numbers a head, a row",
    "en": "the T × T table flash attention never writes to memory",
    "zh": "flash attention 從不寫入記憶體的 T × T 表",
-   "where": "flash attention, 96ms"
+   "where": "Flash attention"
   },
   {
-   "step": "s2",
+   "step": "speed-5",
    "t": "2:05:09",
    "code": "y = F.scaled_dot_product_attention(q, k, v, is_causal=True)",
    "shape": "3 × (B, nh, T, hs) → (B, nh, T, hs)",
    "en": "replaces four lines; the same shapes and the same y",
    "zh": "取代四行程式；形狀相同，y 也相同",
-   "where": "flash attention, 96ms"
+   "where": "Flash attention"
   },
   {
-   "step": "s2",
+   "step": "speed-6",
    "t": "2:09:27",
    "code": "GPT(GPTConfig(vocab_size=50304)): wte.weight",
    "shape": "(50,304, C)",
    "en": "50,304 = 128 × 393, a nicer number; the extra rows belong to no token",
    "zh": "50,304 = 128 × 393，較好的數字；多出的行不屬於任何 token",
-   "where": "nice/ugly numbers. vocab size 50257 → 50304, 93ms"
+   "where": "Nice numbers: 50,304"
   },
   {
-   "step": "s2",
+   "step": "speed-6",
    "t": "2:10:01",
    "code": "logits = model(idx)",
    "shape": "(B, T) → (B, T, 50,304)",
    "en": "47 extra scores per position, which training pushes towards zero probability",
    "zh": "每個位置多 47 個分數，訓練會把它們的機率推向零",
-   "where": "nice/ugly numbers. vocab size 50257 → 50304, 93ms"
+   "where": "Nice numbers: 50,304"
   },
   {
    "step": "s3",

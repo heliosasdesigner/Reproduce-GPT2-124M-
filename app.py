@@ -165,7 +165,7 @@ def shape_box(steps, label):
                  column_config={"≈ time": st.column_config.TextColumn(width="small"), "shape": st.column_config.TextColumn(width="large")})
 
 
-t_target, t_model, t_sample, t_train, t_recipe, t_notes = st.tabs(["1 · Target", "2 · Model", "3 · Sample", "4 · Train", "Recipe · 做法", "Study notes · 筆記"])
+t_target, t_model, t_sample, t_train, t_speed, t_recipe, t_notes = st.tabs(["1 · Target", "2 · Model", "3 · Sample", "4 · Train", "5 · Speed", "Recipe · 做法", "Study notes · 筆記"])
 
 # ---------------------------------------------------------------------------------------------------- 1 · Target
 with t_target:
@@ -692,6 +692,103 @@ with t_train:
     st.caption(f"After {n_add} additions of N(0, 1): std {plain.std():.2f} (√n = {n_add ** 0.5:.2f}); "
                f"with each scaled by n^−0.5 first: {scaled.std():.2f}. GPT-2 has n = 2 × 12 = 24.")
 
+# ---------------------------------------------------------------------------------------------------- 5 · Speed (Section 2)
+def tf32(t):
+    """float32 with its mantissa rounded to TF32's 10 bits (round to nearest even), as the A100's Tensor Cores do inside a matmul."""
+    i = t.contiguous().view(torch.int32).to(torch.int64)
+    i = (i + 0xFFF + ((i >> 13) & 1)) & ~0x1FFF
+    return ((i + 2**31) % 2**32 - 2**31).to(torch.int32).view(torch.float32)
+
+
+def sync(d):
+    if d == "cuda":
+        torch.cuda.synchronize()
+    elif d == "mps":
+        torch.mps.synchronize()
+
+
+def median_ms(fn, d, reps=7):
+    fn(); sync(d)
+    ts = []
+    for _ in range(reps):
+        t0 = time.perf_counter(); fn(); sync(d); ts.append(1000 * (time.perf_counter() - t0))
+    return sorted(ts)[reps // 2]
+
+
+with t_speed:
+    st.subheader("Section 2: the same model, about 11× faster · 第二節：同一模型，快約 11 倍")
+    chapter(4938, "SECTION 2: Let’s make it fast. GPUs, mixed precision, 1000ms")
+    shape_box({"speed-2", "speed-5", "speed-6"}, "every reshape in Section 2 · 第二節的每個形狀")
+    st.caption("The A100 times are the video's (one GPU, B = 16, T = 1,024). Each button below measures, on the device chosen in the sidebar, the mechanism behind "
+               "one speed-up. A Mac has no Tensor Cores, so TF32 is emulated, and with PyTorch 2.1.2 autocast and torch.compile do not run on mps. "
+               "A100 的時間取自影片；下面每個按鈕在側欄所選的裝置上，量度一項加速背後的機制。")
+    st.dataframe(pd.DataFrame([dict(stage=n, ms_per_step=ms, tokens_per_second=round(16 * 1024 / (ms / 1000))) for n, ms in
+                               [("float32", 1000), ("TF32", 333), ("bfloat16", 300), ("torch.compile", 130), ("flash attention", 96), ("vocab 50,304", 93)]]), hide_index=True)
+
+    st.markdown("**NVIDIA A100 against Apple M2 Max: the official figures · 官方規格對比**")
+    st.dataframe(pd.DataFrame([
+        dict(item="matrix units", nvidia_a100_80gb_sxm="Tensor Cores (TF32, bfloat16, float16)", apple_m2_max="none in the M2's GPU (the M5, Oct 2025, adds a Neural Accelerator per GPU core)"),
+        dict(item="float32", nvidia_a100_80gb_sxm="19.5 TFLOPS", apple_m2_max="not published by Apple"),
+        dict(item="TF32", nvidia_a100_80gb_sxm="156 TFLOPS", apple_m2_max="no such format"),
+        dict(item="bfloat16 / float16", nvidia_a100_80gb_sxm="312 TFLOPS", apple_m2_max="not published; no Tensor Cores"),
+        dict(item="memory", nvidia_a100_80gb_sxm="80 GB HBM2e, the GPU's own", apple_m2_max="up to 96 GB unified, shared by CPU and GPU"),
+        dict(item="memory bandwidth", nvidia_a100_80gb_sxm="2,039 GB/s", apple_m2_max="400 GB/s"),
+        dict(item="other", nvidia_a100_80gb_sxm="up to 400 W", apple_m2_max="16-core Neural Engine, 15.8 trillion ops/s (PyTorch's mps does not use it)")]), hide_index=True)
+    st.caption("Sources, read 2026-11-29: [NVIDIA A100](https://www.nvidia.com/en-us/data-center/a100/) (A100 80GB SXM column) · "
+               "[Apple, M2 Pro and M2 Max](https://www.apple.com/newsroom/2023/01/apple-unveils-m2-pro-and-m2-max-next-generation-chips-for-next-level-workflows/) · "
+               "[Apple, M5](https://www.apple.com/newsroom/2025/10/apple-unleashes-m5-the-next-big-leap-in-ai-performance-for-apple-silicon/)")
+    if st.button(f"Measure this machine: matmul TFLOPS and bandwidth on {st.session_state.get('device', 'cpu')}", key="sp_spec"):
+        dv, rows = st.session_state.get("device", "cpu"), []
+        for dt in (torch.float32, torch.float16, torch.bfloat16):
+            try:
+                a = torch.randn(2048, 2048, device=dv, dtype=dt)
+                rows.append(dict(dtype=str(dt).replace("torch.", ""), result=f"{2 * 2048**3 / (median_ms(lambda: a @ a, dv) / 1000) / 1e12:.2f} TFLOPS"))
+            except Exception as e:  # e.g. bfloat16 on mps with PyTorch 2.1.2
+                rows.append(dict(dtype=str(dt).replace("torch.", ""), result=f"{type(e).__name__}: {str(e).splitlines()[0][:80]}"))
+        xb_ = torch.empty(2**26, device=dv)
+        rows.append(dict(dtype="copy, 256 MB", result=f"{2 * xb_.numel() * 4 / (median_ms(lambda: xb_.clone(), dv) / 1000) / 1e9:.0f} GB/s"))
+        st.dataframe(pd.DataFrame(rows), hide_index=True)
+        st.caption("Measured now on this machine. On the study page's M2 Max: 10.6 TFLOPS float32, 10.9 float16, bfloat16 not supported on mps, 297 GB/s.")
+
+    st.markdown("**A number in four formats · 一個數的四種格式**")
+    chapter(5978, "float16, gradient scalers, bfloat16, 300ms")
+    xv = st.number_input("a number", value=0.1, format="%.10g", key="fmt_x")
+    x32 = torch.tensor([xv], dtype=torch.float32)
+    st.dataframe(pd.DataFrame([dict(format=n, value_kept=f"{v:.10g}", exponent_bits=e, mantissa_bits=m, gap_after_1=f"{g:.3g}", largest=f"{mx:.3g}") for n, v, e, m, g, mx in [
+        ("float32", x32.item(), 8, 23, torch.finfo(torch.float32).eps, torch.finfo(torch.float32).max),
+        ("TF32 (emulated)", tf32(x32).item(), 8, 10, 2 ** -10, torch.finfo(torch.float32).max),
+        ("bfloat16", x32.to(torch.bfloat16).item(), 8, 7, torch.finfo(torch.bfloat16).eps, torch.finfo(torch.bfloat16).max),
+        ("float16", x32.to(torch.float16).item(), 5, 10, torch.finfo(torch.float16).eps, torch.finfo(torch.float16).max)]]), hide_index=True, key="fmt_table")
+    st.caption("Try 70000: float16 overflows to inf (its largest number is 65,504), bfloat16 keeps it coarsely. Try 1e-8: float16 rounds it to 0, which is why float16 training needs a gradient scaler.")
+
+    d = st.session_state.get("device", "cpu")
+    c = st.columns(4)
+    if c[0].button(f"Honest timing on {d}", key="sp_sync"):
+        a = torch.randn(2048, 2048, device=d); a @ a; sync(d)
+        t0 = time.perf_counter(); b = a @ a; t1 = time.perf_counter(); sync(d); t2 = time.perf_counter()
+        st.caption(f"{d}: a 2,048 × 2,048 matmul returned after {1000 * (t1 - t0):.2f} ms and finished after {1000 * (t2 - t0):.2f} ms. "
+                   "On a GPU the first number is only the queueing; time with a synchronise.")
+    if c[1].button(f"Fused GELU on {d}", key="sp_fuse"):
+        x = torch.randn(4 * 1024, 3072, device=d)
+        manual = lambda: 0.5 * x * (1.0 + torch.tanh(math.sqrt(2 / math.pi) * (x + 0.044715 * torch.pow(x, 3.0))))  # noqa: E731
+        st.caption(f"GELU on (4·1024, 3072), {d}: by hand, 8 operations, {median_ms(manual, d):.2f} ms; PyTorch's one kernel {median_ms(lambda: F.gelu(x, approximate='tanh'), d):.2f} ms.")
+    if c[2].button(f"Attention: one call on {d}", key="sp_flash"):
+        q, k, v = (torch.randn(4, 12, 1024, 64, device=d) for _ in range(3))
+        mask = torch.tril(torch.ones(1024, 1024, device=d)).bool()
+
+        def four_lines():
+            att = (q @ k.transpose(-2, -1)) * (1.0 / math.sqrt(64))
+            att = att.masked_fill(~mask, float("-inf"))
+            return F.softmax(att, dim=-1) @ v
+        same = (four_lines() - F.scaled_dot_product_attention(q, k, v, is_causal=True)).abs().max().item()
+        st.caption(f"B = 4, 12 heads, T = 1,024 on {d}: four lines {median_ms(four_lines, d):.1f} ms, "
+                   f"F.scaled_dot_product_attention {median_ms(lambda: F.scaled_dot_product_attention(q, k, v, is_causal=True), d):.1f} ms; largest difference {same:.1e}.")
+    if c[3].button(f"50,257 vs 50,304 on {d}", key="sp_nice"):
+        h = torch.randn(4096, 768, device=d)
+        ms = {V: median_ms(lambda W=torch.randn(V, 768, device=d): h @ W.T, d) for V in (50257, 50304)}
+        st.caption(f"lm_head's matmul (4,096 × 768 times 768 × V) on {d}: 50,257 rows {ms[50257]:.1f} ms, 50,304 rows {ms[50304]:.1f} ms. "
+                   "50,304 = 2⁷ × 3 × 131; the gain in the video comes from the A100's kernels.")
+
 # ---------------------------------------------------------------------------------------------------- Recipe
 with t_recipe:  # the whole video as steps to repeat, each with its check; written by the study page's build_recipe.py
     st.markdown((pathlib.Path(__file__).parent / "RECIPE.md").read_text())
@@ -699,7 +796,7 @@ with t_recipe:  # the whole video as steps to repeat, each with its check; writt
 # ---------------------------------------------------------------------------------------------------- Study notes
 with t_notes:
     st.subheader("Study notes · 學習筆記 (Section 1)")
-    shape_box({"s2", "s3", "s4"}, "Sections 2–4, not yet in this app · 第二至第四節，本 app 尚未涵蓋")
+    shape_box({"s3", "s4"}, "Sections 3 and 4, not yet in this app · 第三、四節，本 app 尚未涵蓋")
     st.markdown("""
 | Step | Note | 筆記 |
 |---|---|---|
