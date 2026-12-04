@@ -95,6 +95,15 @@ assert not at.exception and any("TFLOPS" in str(v) for d in at.dataframe if "res
 for key, shows in (("sp_sync", "finished after"), ("sp_fuse", "one kernel"), ("sp_flash", "largest difference"), ("sp_nice", "50,304 rows")):
     at.button(key=key).click().run()  # each result shows only in the run its button was pressed
     assert not at.exception and any(shows in c.value for c in at.caption), (key, at.exception)
+# autocast, traced op by op on the CPU in bfloat16: the Linear layers drop to bfloat16, LayerNorm and the weights stay float32
+at.radio(key="ac_dt").set_value("bfloat16").run()
+at.button(key="sp_trace").click().run()
+ac = next(d.value for d in at.dataframe if "runs_in" in d.value.columns).set_index("operation")["runs_in"]
+assert ac["Linear (with bias)"] == "bfloat16" and ac["LayerNorm"] == "float32" and ac["weights"] == "float32", ac
+# the step log: 10 rows, the first marked warm-up, no wrong starting loss and no NaN on a fresh model
+at.button(key="sp_log").click().run()
+log_df = next(d.value for d in at.dataframe if "tok_s" in d.value.columns)
+assert len(log_df) == 10 and log_df["flags"][0].startswith("warmup") and not log_df["flags"].str.contains("init|nonfinite").any(), log_df
 at.button(key="speed_btn").click().run()
 assert not at.exception, at.exception
 tok_s = float(next(m.value for m in at.metric if m.label.startswith("tokens per second")).replace(",", ""))

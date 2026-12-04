@@ -17,6 +17,7 @@ import streamlit as st
 import torch
 import torch.nn.functional as F
 
+from steplog import StepLog
 from gpt2_model import GPT, GPTConfig, SIZES, TRANSPOSED, Block, CausalSelfAttention, MultiHeadAttention, copy_heads, DataLoaderLite, from_pretrained, generate_topk, hf_gpt2, n_params
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -715,6 +716,39 @@ def median_ms(fn, d, reps=7):
     return sorted(ts)[reps // 2]
 
 
+AC_PARTS = {"embedding": "wte, wpe lookups", "add": "residual adds", "native_layer_norm": "LayerNorm", "addmm": "Linear (with bias)", "mm": "Linear (lm_head, no bias)",
+            "linear": "Linear (mps runs it as one op)", "bmm": "attention q@kᵀ and att@v", "_softmax": "attention softmax", "gelu": "GELU",
+            "_log_softmax": "loss, part 1: log_softmax", "nll_loss_forward": "loss, part 2: nll_loss", "mul": "attention scale × 1/√hs",
+            "masked_fill": "attention mask", "_to_copy": "casts autocast inserted"}
+
+
+def autocast_trace(dv, dt):
+    """The precision each of GPT-2's operations runs in under autocast on this device: a 2-block model (the other 10 repeat them), forward and loss."""
+    from torch.utils._python_dispatch import TorchDispatchMode
+
+    seen = {}
+
+    class Trace(TorchDispatchMode):  # sees each operation after autocast has chosen its precision
+        def __torch_dispatch__(self, func, types, args=(), kwargs=None):
+            r = func(*args, **(kwargs or {}))
+            t = next((t for t in (r if isinstance(r, (tuple, list)) else [r]) if torch.is_tensor(t) and t.is_floating_point()), None)
+            if func.overloadpacket.__name__ in AC_PARTS and t is not None:
+                seen.setdefault(AC_PARTS[func.overloadpacket.__name__], set()).add(str(t.dtype).replace("torch.", ""))
+            return r
+    torch.manual_seed(0)
+    m = GPT(GPTConfig(n_layer=2)).to(dv)
+    idx = torch.randint(0, 50257, (2, 64), device=dv)
+    try:
+        with Trace(), torch.autocast(device_type=dv, dtype=dt):
+            logits, _ = m(idx, idx.roll(-1, 1))
+    except Exception as e:  # e.g. autocast on mps with PyTorch 2.1.2
+        return [dict(operation=f"autocast on {dv}: {type(e).__name__}: {str(e).splitlines()[0][:100]}", runs_in="—")]
+    rows = [dict(operation=v, runs_in=" + ".join(sorted(seen[v]))) for v in AC_PARTS.values() if v in seen]
+    if logits.dtype != dt:  # autocast ran but did not use this type
+        rows.insert(0, dict(operation=f"autocast did not use {dt} here (PyTorch {torch.__version__}): the logits are {logits.dtype}", runs_in="—"))
+    return rows + [dict(operation="weights", runs_in=str(m.lm_head.weight.dtype).replace("torch.", ""))]
+
+
 with t_speed:
     st.subheader("Section 2: the same model, about 11× faster · 第二節：同一模型，快約 11 倍")
     chapter(4938, "SECTION 2: Let’s make it fast. GPUs, mixed precision, 1000ms")
@@ -790,6 +824,55 @@ with t_speed:
         ms = {V: median_ms(lambda W=torch.randn(V, 768, device=d): h @ W.T, d) for V in (50257, 50304)}
         st.caption(f"lm_head's matmul (4,096 × 768 times 768 × V) on {d}: 50,257 rows {ms[50257]:.1f} ms, 50,304 rows {ms[50304]:.1f} ms. "
                    "50,304 = 2⁷ × 3 × 131; the gain in the video comes from the A100's kernels.")
+
+    st.markdown("**Autocast, operation by operation · autocast 逐個運算看** (study note 25)")
+    st.caption("Karpathy says he does not know exactly which operations autocast keeps in float32. This traces our model's forward pass and loss and shows "
+               "the precision each operation ran in. The CPU's and the Apple GPU's answers differ; see study note 25. "
+               "追蹤模型前向傳播和損失裡每個運算實際用的精度。")
+    ac_dt = st.radio("autocast type", ["bfloat16", "float16"], horizontal=True, key="ac_dt")
+    if st.button(f"Trace autocast on {d} in {ac_dt}", key="sp_trace"):
+        st.dataframe(pd.DataFrame(autocast_trace(d, getattr(torch, ac_dt))), hide_index=True, key="ac_table")
+    st.code('''torch.set_float32_matmul_precision("high")       # 1. once, at the top: float32 matmuls may use TF32 (NVIDIA Ampere and newer)
+model = GPT(GPTConfig()).to(device)              # 2. the weights stay float32: no model.half() or model.bfloat16()
+optimizer = torch.optim.AdamW(model.parameters(), lr=3e-4)
+scaler = torch.amp.GradScaler(device_type, enabled=(dtype == torch.float16))   # 3. float16 only; otherwise it does nothing
+for step in range(max_steps):
+    optimizer.zero_grad()
+    with torch.autocast(device_type=device_type, dtype=dtype, enabled=(dtype != torch.float32)):   # 4. the forward pass and the loss
+        logits, loss = model(x, y)
+    scaler.scale(loss).backward()                # 5. outside autocast
+    scaler.unscale_(optimizer)                   # 6. back to real gradient sizes before clipping
+    norm = torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+    scaler.step(optimizer)                       # 7. skips the step if a gradient overflowed
+    scaler.update()''', language="python")
+    st.caption("This is the study page's code, run there on an M2 Max with PyTorch 2.11 in four setups. `torch.amp.GradScaler` needs a newer PyTorch than 2.1.2, which has only `torch.cuda.amp.GradScaler`.")
+
+    st.markdown("**Watch every step: loss, dt, tokens/s · 每一步的檢查** (study note 26)")
+    st.caption("steplog.py writes one line per step and checks it: init (step 0's loss far from ln 50,257 = 10.82), nonfinite (NaN or inf: the run stops), "
+               "warmup (the first step, left out of the median) and slow (more than 2 × the median of the earlier steps). "
+               "每步一行，並檢查起始損失、NaN、熱身步和慢步。")
+    if st.button(f"Train 10 logged steps on {d}: B = 4, T = 128, tiny Shakespeare", key="sp_log"):
+        import tempfile
+        loader = DataLoaderLite(torch.tensor(encoding().encode(shakespeare())), 4, 128)
+        torch.manual_seed(1337)
+        m = GPT(GPTConfig()).to(d)
+        opt = torch.optim.AdamW(m.parameters(), lr=3e-4)
+        log, rows = StepLog(str(pathlib.Path(tempfile.mkdtemp()) / "steplog.jsonl"), tokens_per_step=4 * 128, device=d), []
+        try:
+            for step in range(10):
+                log.start()
+                x, y = loader.next_batch()
+                opt.zero_grad()
+                _, loss = m(x.to(d), y.to(d))
+                loss.backward()
+                opt.step()
+                rows.append(log.end(step, loss))
+        except FloatingPointError as e:  # a NaN or infinite loss: show what was logged before it
+            st.error(str(e))
+        df = pd.DataFrame(rows).assign(flags=lambda f: f["flags"].apply(", ".join)) if rows else pd.DataFrame()
+        st.dataframe(df, hide_index=True, key="log_table")
+        for col, name in zip(st.columns(3), ("loss", "dt_ms", "tok_s")) if rows else ():
+            col.caption(name); col.line_chart(df.set_index("step")[[name]], height=160)
 
 # ---------------------------------------------------------------------------------------------------- Recipe
 with t_recipe:  # the whole video as steps to repeat, each with its check; written by the study page's build_recipe.py
@@ -1016,8 +1099,40 @@ No: Metal, the layer under PyTorch's `mps`, has no 64-bit float type, and PyTorc
 Mac's CPU (on the study page's M2 Max 0.395 TFLOPS against 1.41 in float32, 3.6× slower); the A100 has 9.7 TFLOPS, 19.5 on its FP64 Tensor Cores.
 For training GPT, more precision is not the first priority: float64 keeps 52 mantissa bits, bfloat16 only 7, and GPT-2 trains well in bfloat16. Each
 gradient comes from one random batch and is noisy far beyond float32's rounding (one row's gradient differs from the batch's by 5.7e-02; float32 rounding
-moves it by 6.0e-08); mixed precision keeps float32 where rounding could pile up (weights, gradients, the sums inside matmuls, softmax, LayerNorm, loss); and
+moves it by 6.0e-08); mixed precision keeps float32 where rounding could pile up (weights, gradients, the sums inside matmuls, and on NVIDIA GPUs softmax, LayerNorm and
+the loss; note 25 shows where the CPU and Apple's GPU differ); and
 on the A100 bfloat16 is 16 to 32× faster than float64 and holds four times as many numbers. float64 is for scientific computing and for checking results.
 Apple GPU 不能用 FP64（Metal 沒有 64 位元浮點），CPU 可以但較慢。訓練 GPT 時精度不是首要：批次雜訊遠大於 float32 的捨入，需要精度的地方混合精度仍用 float32。
+
+**25. Extend the autocast part: explain each format and the part of PyTorch's documentation Karpathy says is readable; compare other frameworks, Apple's
+especially; and if I have PyTorch code and want to change the format, how, and where?** ([video 1:39:38](https://www.youtube.com/watch?v=l8pRSuU81PU&t=5978s), around 1:42:39; the 5 · Speed tab)
+The formats: float32 (1 + 8 + 23 bits) holds the weights, gradients and AdamW's m and v; TF32 (1 + 8 + 10) exists only inside NVIDIA's Tensor Cores, for
+float32 matmuls; bfloat16 (1 + 8 + 7) has float32's range, so it needs no gradient scaler; float16 (1 + 5 + 10) stops at 65,504 and needs one.
+The documentation he recommends is [torch.amp](https://docs.pytorch.org/docs/stable/amp.html), only its `torch.autocast` part: never call `.half()` or
+`.bfloat16()` on the model or the inputs; wrap only the forward pass and the loss; its "Autocast Op Reference" lists, per device, what runs in the lower
+type (matmul, linear, bmm, conv), what is forced to float32 (on CUDA softmax, log_softmax, layer_norm, cross_entropy and others) and what promotes; an
+operation on no list runs in its inputs' type. The CPU's lists differ, and the documentation gives none for Apple's GPU, though PyTorch's code has one.
+Traced on the study page's M2 Max with PyTorch 2.11 (the "Trace autocast" button above does it on your device): the matmuls, the attention scale and
+the mask run in 16 bits under autocast; LayerNorm and the residual adds stay float32 (the residual stream starts float32 and float32 + bfloat16 is float32); the attention softmax stays
+float32 on the Apple GPU but drops to bfloat16 on the CPU; the loss is all float32 on the CPU, but on the Apple GPU its log_softmax runs in 16 bits.
+Apple: PyTorch's `mps` takes `torch.autocast(device_type="mps", dtype=torch.float16)` in 2.11 (not in 2.1.2), with `GradScaler("mps")`; MLX's
+documentation describes no autocast (`model.set_dtype(mx.bfloat16)` casts the weights too; `mx.softmax(x, precise=True)` sums in float32; `MLX_ENABLE_TF32=0` turns off its reduced-
+precision float32 matmuls); Core ML fixes the format at conversion, float16 by default (FLOAT32 for the whole model, or a transform for chosen layers).
+On that M2 Max, a matmul ran at 11.0 TFLOPS in float32, 11.8 in float16 and 5.6 in bfloat16, and one training step took 581 ms in float32, 615 ms with
+float16 autocast and 851 ms with bfloat16: no speed-up on that M2 Max (memory, which 16 bits may save, was not measured).
+How and where: the code in the Speed tab. Choose bfloat16 + TF32 on an A100 or H100, float16 + a gradient scaler on a V100 or T4, float32 on that M2 Max. Never
+`model.bfloat16()` for training: a step of 6e-4 on a weight of 1.0 rounds back to 1.0 in bfloat16, because its next number below 1.0 is 0.99609375.
+四種格式各有用途；文件重點是只包住前向傳播和損失、不要轉換模型；實測顯示 CPU 和 Apple GPU 把不同運算留在 float32；在那部 M2 Max 上 16 位元沒有更快。
+
+**26. Set up a checking mechanism, an observability mechanism, for every step: tokens per second, dt and the loss.** (the 5 · Speed tab)
+`steplog.py` keeps Karpathy's print line (an honest dt, timed after the GPU finishes, and tok/s = B·T / dt), writes every step to a JSON-lines file and
+checks it: init (step 0's loss more than 1 away from ln 50,257 = 10.82), nonfinite (a NaN or inf loss stops the run), warmup (each run's first step,
+left out of the median) and slow (more than 2 × the median of the run's earlier steps). Each check is tested in the file's self-check by planting its defect,
+and so is the wait for the GPU under every way of naming it ("cuda:1", "mps:0"). On the study page's M2 Max the full model ran 7,056 tokens/s in float32;
+6 × 124,439,808 × 7,056 ≈ 5.3 TFLOP/s, about 48% of what that GPU's plain matmul reaches: a simplified MFU (6 × parameters only, against the measured
+matmul rather than a data-sheet peak). Later the line gains the gradient norm and learning rate (Section 3), and validation loss and HellaSwag (Section 4):
+`log.end(step, loss, norm=norm, lr=lr)`. Then set tokens_per_step to B · T · grad_accum_steps · the number of GPUs, and start the clock after the
+evaluation that runs every 250 steps, or each of those steps is flagged slow.
+`steplog.py` 每步記錄損失、dt、tok/s，並檢查起始損失、NaN、熱身步和慢步；每項檢查都用植入缺陷測試過。
 """)
     st.markdown("**Not yet covered in the tabs · 分頁尚未涵蓋**: Section 2 (making it fast), Section 3 (training like GPT-3), Section 4 (results); the Recipe tab already lists their steps and checks.")

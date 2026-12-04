@@ -20,6 +20,8 @@ Every tab opens with a **Shape** table: each line of the video's code that makes
 
 The **5 · Speed** tab covers Section 2: the video's A100 times, a number in float32, TF32 (emulated), bfloat16 and float16, and four buttons that time on your device the mechanism behind each speed-up (honest timing, a fused GELU, the one-call attention, 50,257 against 50,304).
 
+The Speed tab also traces autocast operation by operation on your device (which operations run in 16 bits and which stay float32), shows where each piece of mixed-precision code goes, and trains 10 steps under `steplog.py`, which writes one line per step (loss, dt, tokens/s) to a JSON-lines file and flags a wrong starting loss, a NaN loss (the run stops), the warm-up step and a slow step. Use it in your own loop with `log.start()` and `log.end(step, loss)`; `python steplog.py` runs its self-check.
+
 The **Recipe** tab (`RECIPE.md`) turns all four sections of the video into steps to repeat, on GPT-2 or on another open-weight model, each with how to check it and what usually goes wrong, and ends with Karpathy's checks in one list.
 
 The Train tab also opens `optimizer.step()`: torch.optim's own SGD, Adam and AdamW run on a two-weight valley, with each step's gradient, m and v, and a Play button that draws the three paths.
