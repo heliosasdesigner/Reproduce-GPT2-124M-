@@ -1,7 +1,7 @@
 # FlashAttention 1 and 2, forward pass, in plain PyTorch so every step can be read and checked.
 #
 # Real FlashAttention is one CUDA kernel: blocks of Q, K and V are copied from HBM (the GPU's large, slow memory) into SRAM
-# (small, fast, on the chip), worked on there, and only the output goes back. Python cannot place tensors in SRAM, so here
+# (small, fast, on the chip), worked on there, and the results written back. Python cannot place tensors in SRAM, so here
 # "HBM" is every tensor that lives outside the loops, and the Mem counter adds up each number copied in or out of it.
 # The counts show what the real kernels save; the speed itself only appears when the loops run as one kernel on a GPU.
 #
@@ -73,8 +73,8 @@ def flash1(q, k, v, causal=True, Br=64, Bc=64, mem=None):
             sl = slice(r0, r0 + Br)
             q_i, o_i, l_i, m_i = mem.load(q[sl]), mem.load(O[sl]), mem.load(l[sl]), mem.load(m[sl])
             s = _block(q_i, k_j, scale, causal, r0, c0)
-            m_ij = s.max(dim=1).values                                 # this block's row maxima
-            p = torch.exp(s - m_ij[:, None])                           # this block's exponentials (finite: each row has a key <= its query)
+            m_ij = s.max(dim=1).values                                 # this block's row maxima: -inf for a row whose keys here all come later
+            p = torch.exp(s - torch.where(m_ij == float("-inf"), 0.0, m_ij)[:, None])  # such a row gets p = 0, not -inf - -inf = NaN
             l_ij = p.sum(dim=1)
             m_new = torch.maximum(m_i, m_ij)
             a, b = torch.exp(m_i - m_new), torch.exp(m_ij - m_new)     # rescale the old and the new part to the common max
@@ -113,7 +113,8 @@ def flash2(q, k, v, causal=True, Br=64, Bc=64, mem=None):
             p = torch.exp(s - m_new[:, None])
             a = torch.exp(m_i - m_new)                                 # how much the old running max was too small
             l_i = a * l_i + p.sum(dim=1)
-            o_i = a[:, None] * o_i + p @ v_j                           # unnormalised: rescale only, no divide
+            o_i = a[:, None] * o_i + p @ v_j                           # unnormalised: rescale only, no divide (the paper's line 10
+                                                                       # prints diag(a)^-1; multiplying by a is what is exact)
             m_i = m_new
             stats["blocks"] += 1
         O[sl] = mem.store(o_i / l_i[:, None])                          # one divide per row block, at the end
@@ -124,7 +125,9 @@ def flash2(q, k, v, causal=True, Br=64, Bc=64, mem=None):
 
 if __name__ == "__main__":
     torch.manual_seed(0)
-    for T, d, B, causal in ((256, 64, 64, True), (256, 64, 64, False), (100, 16, 32, True), (1024, 64, 64, True)):  # 100: a ragged last block
+    cases = ((256, 64, 64, 64, True), (256, 64, 64, 64, False), (100, 16, 32, 32, True), (1024, 64, 64, 64, True),
+             (256, 64, 64, 32, True), (256, 64, 48, 32, True), (256, 64, 32, 48, True))  # 100: a ragged last block; then Br != Bc
+    for T, d, Br, Bc, causal in cases:
         q, k, v = (torch.randn(T, d, dtype=torch.float64) for _ in range(3))
         ref_mem = Mem()
         ref = naive(q, k, v, causal, ref_mem)
@@ -135,18 +138,23 @@ if __name__ == "__main__":
         assert torch.allclose(ref, torch.nn.functional.scaled_dot_product_attention(q[None], k[None], v[None], is_causal=causal)[0], atol=1e-12)
         for name, fn in (("flash1", flash1), ("flash2", flash2)):
             mem = Mem()
-            out, L, st = fn(q, k, v, causal, B, B, mem)
+            out, L, st = fn(q, k, v, causal, Br, Bc, mem)
             err = (out - ref).abs().max().item()
-            assert err < 1e-12 and (L - lse).abs().max().item() < 1e-12, (name, T, err)
-            print(f"T={T:5d} d={d} block={B} causal={causal!s:5}  {name}: max |O - naive| {err:.1e}, HBM read {mem.read:>9,} written {mem.written:>7,}, "
+            assert err < 1e-12 and (L - lse).abs().max().item() < 1e-12, (name, T, Br, Bc, err)
+            # what each writes to HBM: FlashAttention-2 the output and L once; FlashAttention-1 O, l and m on every block visited
+            assert mem.written == (T * d + T if name == "flash2" else st["blocks"] * (Br * d + 2 * Br) if T % Br == 0 else mem.written), (name, mem.written)
+            print(f"T={T:5d} d={d} Br={Br} Bc={Bc} causal={causal!s:5}  {name}: max |O - naive| {err:.1e}, HBM read {mem.read:>9,} written {mem.written:>7,}, "
                   f"O divided {st['o_divides']:3d} times")
-        print(f"{'':37}naive : HBM read {ref_mem.read:>9,} written {ref_mem.written:>7,}")
-    # the check must fail when the algorithm is wrong: drop FlashAttention-2's rescale of the old output (a = 1)
+        print(f"{'':43}naive : HBM read {ref_mem.read:>9,} written {ref_mem.written:>7,}")
+    # the check must fail when the algorithm is wrong: drop each algorithm's rescale of the old output
     q, k, v = (torch.randn(256, 64, dtype=torch.float64) for _ in range(3))
     import inspect
-    src = inspect.getsource(flash2).replace("o_i = a[:, None] * o_i + p @ v_j", "o_i = o_i + p @ v_j")
-    ns = {}
-    exec("import math, torch\nfrom __main__ import Mem, _block\n" + src, ns)
-    bad = (ns["flash2"](q, k, v, True)[0] - naive(q, k, v, True)).abs().max().item()
-    assert bad > 1e-3, bad
-    print(f"planted defect (no rescale of the old output) caught: max error {bad:.2f}")
+    for fn, line, broken in ((flash2, "o_i = a[:, None] * o_i + p @ v_j", "o_i = o_i + p @ v_j"),
+                             (flash1, "((l_i * a)[:, None] * o_i", "(l_i[:, None] * o_i")):
+        src = inspect.getsource(fn)
+        assert src.count(line) == 1
+        ns = {}
+        exec("import math, torch\nfrom __main__ import Mem, _block\n" + src.replace(line, broken), ns)
+        bad = (ns[fn.__name__](q, k, v, True)[0] - naive(q, k, v, True)).abs().max().item()
+        assert bad > 1e-3, (fn.__name__, bad)
+        print(f"planted defect in {fn.__name__} (no rescale of the old output) caught: max error {bad:.2f}")

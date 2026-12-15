@@ -588,7 +588,7 @@ ADDED = [  # section, step, kind, change, evidence
     (2, "Honest timing and the step log", "check", "synchronise before reading the clock; log loss, dt and tok/s every step with four checks", "this tab: rung 0, steplog"),
     (2, "Rung 1 · TF32", "faster", "float32 matmuls on the Tensor Cores with a 10-bit mantissa: 1,000 → 333 ms in the video", "this tab: rung 1"),
     (2, "Rung 2 · bfloat16 autocast", "faster", "most matmuls in 16 bits, softmax, LayerNorm and the loss kept in float32: 333 → 300 ms", "this tab: rung 2, the trace"),
-    (2, "Rung 3 · torch.compile", "faster", "operations fused into fewer kernels, no Python between them: 300 → 130 ms", "this tab: rung 3, the generated kernel"),
+    (2, "Rung 3 · torch.compile", "faster", "operations fused into fewer kernels, so fewer trips to memory and fewer launches from Python: 300 → 130 ms", "this tab: rung 3, the generated kernel"),
     (2, "Rung 4 · flash attention", "faster", "the (T, T) attention matrix never written to GPU memory: 130 → 96 ms", "this tab: rung 4, FlashAttention 1 and 2"),
     (2, "Rung 5 · vocab 50,304 (a multiple of 2⁷)", "faster", "no ragged last tile in the classifier's matmul: 96 → 93 ms", "this tab: rung 5, study note 27"),
 ]
@@ -815,8 +815,8 @@ def compiled_gelu():
     f = torch.compile(gelu_by_hand)
     _, sources = run_and_get_code(f, x)
     src = sources[0]
-    i = src.find("async_compile.cpp('''")
-    kernel = "\n".join(line for line in src[i:src.find("''')", i)].split("\n")[1:] if not line.startswith("#include"))
+    i = src.find("'''", src.find("async_compile.cpp")) + 3  # the kernel is the string passed to async_compile.cpp(...) (cpp_pybinding in newer torch)
+    kernel = "\n".join(line for line in src[i:src.find("'''", i)].strip("\n").split("\n") if not line.startswith("#include"))
     ms = {"by hand: 8 operations": median_ms(lambda: gelu_by_hand(x), "cpu"), "torch.compile: 1 fused kernel": median_ms(lambda: f(x), "cpu"),
           "F.gelu: PyTorch's own kernel": median_ms(lambda: F.gelu(x, approximate="tanh"), "cpu")}
     return kernel, ms, bytes_moved(gelu_by_hand, x), x.numel() * x.element_size()
@@ -834,15 +834,18 @@ ladder on a real NVIDIA GPU; the buttons below measure the mechanism behind each
 
 | rung | change in the code | what it removes | ms per step |
 |---|---|---|---|
-| 0 | float32, four-line attention, GELU and the rest as separate operations | (the starting point) | 1,000 |
+| 0 | float32, four-line attention, every operation its own kernel | (the starting point) | 1,000 |
 | 1 | `torch.set_float32_matmul_precision("high")` | slow float32 arithmetic: matmuls move to the Tensor Cores (TF32) | 333 |
 | 2 | `with torch.autocast(device_type, dtype=torch.bfloat16):` | half the bytes for most matmuls and their outputs | 300 |
-| 3 | `model = torch.compile(model)` | trips to GPU memory between operations, and Python between kernels | 130 |
+| 3 | `model = torch.compile(model)` | trips to GPU memory between operations, and most of the kernel launches from Python | 130 |
 | 4 | `F.scaled_dot_product_attention(q, k, v, is_causal=True)` | the (T, T) attention matrix in GPU memory | 96 |
 | 5 | `GPTConfig(vocab_size=50304)` | a ragged last tile: 50,304 = 2⁷ × 3 × 131 | 93 |
 
-"Manual → fused": rung 0 runs the operations as written by hand (attention's four lines, GELU's eight steps); rungs 3 and 4 hand the same
-mathematics to a compiler or one library call, which fuses them. · 「手寫 → 融合」：第 0 級照手寫逐個運算執行；第 3、4 級把同一套數學交給編譯器或一個函式庫呼叫來融合。
+"Manual → fused": rung 0 runs every operation as its own kernel: attention's four lines, and around the model's single `nn.GELU` call the residual
+adds, the LayerNorms, the loss and all their backward steps. Rung 3 hands those chains to a compiler, which fuses them; rung 4 replaces attention's four
+lines with one library call. The GELU written out step by step in rung 3 is the example that shows what fusion saves; the model itself calls one GELU.
+「手寫 → 融合」：第 0 級每個運算各自一個 kernel：注意力的四行，以及模型那一個 nn.GELU 呼叫前後的殘差加法、LayerNorm、損失和它們所有的反向步驟。
+第 3 級把這些運算鏈交給編譯器融合；第 4 級用一個函式庫呼叫取代注意力的四行。第 3 級逐步寫出的 GELU 是說明融合省了甚麼的例子；模型本身只呼叫一個 GELU。
 """)
 
     # ---- rung 0
@@ -979,10 +982,10 @@ for step in range(max_steps):
 **The memory ladder of a GPU.** A GPU computes in its streaming multiprocessors. Each has a small amount of very fast
 memory on the chip: registers, and SRAM (shared memory / L1) that its threads share. Further away are a larger L2 cache and then HBM, the
 GPU's main memory (80 GB on the A100 80GB, read at 2,039 GB/s; table above). HBM is large and fast by any other standard, but the arithmetic
-units are faster still: at 312 TFLOPS of bfloat16 and 2,039 GB/s, a kernel must do about 150 operations for every number it brings from HBM,
-or the arithmetic units wait.
+units are faster still: at 312 TFLOPS of bfloat16 and 2,039 GB/s, a kernel must do about 153 operations for every byte it brings from HBM
+(about 306 for each 2-byte bfloat16 number), or the arithmetic units wait.
 GPU 的記憶體階梯：運算在 streaming multiprocessor 進行，每個有晶片上很快但很小的暫存器和 SRAM；外面是較大的 L2，再外面是 HBM（A100 80GB：80 GB、每秒 2,039 GB）。
-算術單元比 HBM 快得多：每從 HBM 取一個數，要做約 150 次運算，算術單元才不會閒着。
+算術單元比 HBM 快得多：每從 HBM 取一個 byte，要做約 153 次運算（一個 2 byte 的 bfloat16 數約 306 次），算術單元才不會閒着。
 
 **Two kinds of operations.** A matmul reuses every number it loads many times (once for every output column it contributes to), so it can keep the
 arithmetic units busy: *compute-bound*. GELU, adding, scaling and masking use each number once or twice: *memory-bound*, their time is the time
@@ -992,13 +995,14 @@ and Python decides, one operation at a time, which kernel to launch next.
 
 **What `torch.compile` does.** TorchDynamo reads the Python of `forward` once and records the whole graph of operations; TorchInductor then
 writes new kernels (Triton on an NVIDIA GPU, C++ on a CPU) in which chains of memory-bound operations are *fused*: each number is loaded once,
-every step is done in registers, and only the result is stored. Python no longer runs between operations. The first step pays for compiling.
+every step is done in registers, and only the result is stored. Python still launches the kernels, but once per fused kernel instead of once per
+operation. The first step pays for compiling.
 torch.compile：TorchDynamo 把 forward 的整個運算圖記錄下來；TorchInductor 再寫出新的 kernel，把一串受記憶體限制的運算融合：每個數只載入一次，在暫存器裡做完，只寫回結果。
 """)
     st.code('''# Rung 3: one line after building the model. The first steps compile (slow); the later ones run fused kernels.
 model = GPT(GPTConfig()).to(device)
 model = torch.compile(model)       # same model, same weights, same loss: only the kernels change''', language="python")
-    st.caption("A100 ratio: 312e12 / 2,039e9 ≈ 153 operations per number loaded, from the specs table above (bfloat16 Tensor Core peak; real kernels reach less).")
+    st.caption("A100 ratio: 312e12 / 2,039e9 ≈ 153 operations per byte loaded, 306 per bfloat16 number, from the specs table above (bfloat16 Tensor Core peak; real kernels reach less).")
     if st.button("See what torch.compile writes for GELU, and time it (CPU)", key="sp_compile"):
         kernel, ms, (n_ops, moved), size = compiled_gelu()
         st.markdown(f"GELU by hand on a (4,096, 3,072) float32 tensor ({size / 1e6:.1f} MB): **{n_ops} separate operations moving {moved / 1e6:.0f} MB** in and out of "
@@ -1007,7 +1011,7 @@ model = torch.compile(model)       # same model, same weights, same loss: only t
         st.code(kernel, language="cpp")
         st.dataframe(pd.DataFrame([dict(version=k, ms=round(v, 2)) for k, v in ms.items()]), hide_index=True, key="compile_table")
         st.caption("On this CPU the gain is small: its caches hold part of the tensor between operations, and an elementwise loop is cheap. On a GPU, "
-                   "where each eager operation goes back to HBM, fusion is the 300 → 130 ms of the video. 在 CPU 上收益小：快取保留了部分數據；在 GPU 上每個 eager 運算都回到 HBM。")
+                   "where each eager operation goes back to HBM, fusion and fewer kernel launches give the 300 → 130 ms of the video. 在 CPU 上收益小：快取保留了部分數據；在 GPU 上每個 eager 運算都回到 HBM。")
 
     # ---- rung 4
     st.markdown("### Rung 4 · Flash attention: fusion that a compiler cannot find · Flash attention")
@@ -1023,9 +1027,10 @@ y = F.scaled_dot_product_attention(q, k, v, is_causal=True)''', language="python
 **Why a compiler cannot fuse attention by itself.** Softmax divides by the sum of a whole row, and subtracts the row's maximum first so `exp` does not
 overflow: no output is final until the whole row has been seen. FlashAttention computes it anyway in one pass with the **online softmax**: it walks
 along the row in blocks, keeping a running maximum `m` and a running sum `l`; when a block brings a larger maximum, everything summed so far is
-multiplied by `exp(m_old − m_new)`. The answer is exact, not an approximation. It does more arithmetic than the four lines and moves far fewer bytes.
+multiplied by `exp(m_old − m_new)`. The answer is exact, not an approximation. Forward, it does about the same arithmetic as the four lines (less
+with the causal skip) and moves far fewer bytes; the extra arithmetic is in the backward pass, which recomputes the blocks instead of storing the T × T matrix.
 為甚麼編譯器自己融合不了注意力：softmax 要整行的最大值和總和，輸出才確定。FlashAttention 用 online softmax 一次走完：逐塊前進，保留目前的最大值 m 和總和 l；新塊帶來更大的最大值時，
-之前的總和乘以 exp(m_old − m_new)。結果是精確的。它多做算術，但少搬很多數據。
+之前的總和乘以 exp(m_old − m_new)。結果是精確的。前向的算術量與四行差不多（因果跳過的塊更少），但搬的數據少很多；多出的算術在反向：它重算各塊，而不是儲存 T × T 矩陣。
 
 **FlashAttention 1 (2022) and 2 (2023), written out.** `flash_attention.py` writes both algorithms as plain PyTorch loops, from the papers' Algorithm 1,
 with a counter of every number moved to or from "HBM" (each tensor outside the loops). The differences:
