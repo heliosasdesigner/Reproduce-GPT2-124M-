@@ -5,6 +5,7 @@ Run:  streamlit run app.py
 OpenAI's 124M weights (about 550 MB) download from Hugging Face the first time you press "Load OpenAI's weights";
 tiny Shakespeare (1.1 MB) downloads the first time the Train tab needs it. Neither is stored in this repository.
 """
+import inspect
 import json
 import math
 import pathlib
@@ -17,6 +18,7 @@ import streamlit as st
 import torch
 import torch.nn.functional as F
 
+import flash_attention as fa
 from steplog import StepLog
 from gpt2_model import GPT, GPTConfig, SIZES, TRANSPOSED, Block, CausalSelfAttention, MultiHeadAttention, copy_heads, DataLoaderLite, from_pretrained, generate_topk, hf_gpt2, n_params
 
@@ -94,7 +96,7 @@ def weights():
 # ---------------------------------------------------------------------------------------------------- sidebar
 with st.sidebar:
     st.markdown("### Reproduce GPT-2 (124M)")
-    st.caption("Section 1 of the video (0:00 – 1:22:18). Sections 2–4 come as they are studied.")
+    st.caption("Sections 1 and 2 of the video (0:00 – 2:14:55). Sections 3 and 4 come as they are studied.")
     if st.button("Load OpenAI's weights", key="load_btn", disabled=bool(st.session_state.get("load"))):
         st.session_state["load"] = True
     st.caption("Loaded ✓" if st.session_state.get("load") else "Not loaded")
@@ -106,7 +108,7 @@ with st.sidebar:
     st.caption(f"PyTorch {torch.__version__} · auto-detected: `{auto}` · comparisons and sampling run on the CPU")
 
 st.title("Let's reproduce GPT-2 (124M)")
-st.markdown(f"Runnable notes for [Karpathy's lecture]({VIDEO}), Section 1: the target, the model, and the first training loop. "
+st.markdown(f"Runnable notes for [Karpathy's lecture]({VIDEO}), Sections 1 and 2: the target, the model, the first training loop, and the optimization ladder. "
             "Every number here is computed when you run it. · 第一節：目標、模型、第一個訓練迴圈；每個數字都在你執行時計算。")
 VALLEY = {"h": [0.02, 4.0], "c": [3.0, 2.0], "w0": [-2.5, -1.0], "steps": 100}  # the study page's examples.json "optim" valley
 
@@ -166,7 +168,7 @@ def shape_box(steps, label):
                  column_config={"≈ time": st.column_config.TextColumn(width="small"), "shape": st.column_config.TextColumn(width="large")})
 
 
-t_target, t_model, t_sample, t_train, t_speed, t_recipe, t_notes = st.tabs(["1 · Target", "2 · Model", "3 · Sample", "4 · Train", "5 · Speed", "Recipe · 做法", "Study notes · 筆記"])
+t_target, t_model, t_sample, t_train, t_speed, t_recipe, t_notes = st.tabs(["1 · Target", "2 · Model", "3 · Sample", "4 · Train", "5 · Optimization", "Recipe · 做法", "Study notes · 筆記"])
 
 # ---------------------------------------------------------------------------------------------------- 1 · Target
 with t_target:
@@ -573,6 +575,34 @@ with t_sample:
         for row in out.tolist():
             st.text("> " + encoding().decode(row))
 
+# What each step added, for the "added so far" tables at the end of the Train and Optimization tabs
+ADDED = [  # section, step, kind, change, evidence
+    (1, "Batches x and y (0:45:50)", "setup", "y is x shifted by one token: 4 × 32 next-token questions per batch", "Train tab"),
+    (1, "The loss at the start", "check", "random weights must give about ln 50,257 = 10.82; more means a bad init or a wrong loss", "Train tab"),
+    (1, "Overfit one batch (0:56:42)", "check", "the loss on one repeated batch must fall towards 0: proves the model and the optimiser can learn", "Train tab"),
+    (1, "AdamW, lr 3e-4", "better", "a step of about lr for every weight, and weight decay kept out of Adam's scaling", "Train tab: the two-weight valley"),
+    (1, "DataLoaderLite (1:02:00)", "better", "a fresh batch every step, so a falling loss means learning, not memorising", "Train tab"),
+    (1, "Share wte and lm_head (1:06:14)", "better", "one 50,257 × 768 matrix used twice: 38,597,376 fewer parameters (31%)", "Train tab"),
+    (1, "Init std 0.02 (1:13:47)", "better", "GPT-2's own initialisation instead of PyTorch's defaults: weights N(0, 0.02), biases 0", "Train tab"),
+    (1, "Residual scaling", "better", "weights that add to the residual stream scaled by 1/√(2 × 12), so its spread stays near 1 at depth", "Train tab"),
+    (2, "Honest timing and the step log", "check", "synchronise before reading the clock; log loss, dt and tok/s every step with four checks", "this tab: rung 0, steplog"),
+    (2, "Rung 1 · TF32", "faster", "float32 matmuls on the Tensor Cores with a 10-bit mantissa: 1,000 → 333 ms in the video", "this tab: rung 1"),
+    (2, "Rung 2 · bfloat16 autocast", "faster", "most matmuls in 16 bits, softmax, LayerNorm and the loss kept in float32: 333 → 300 ms", "this tab: rung 2, the trace"),
+    (2, "Rung 3 · torch.compile", "faster", "operations fused into fewer kernels, no Python between them: 300 → 130 ms", "this tab: rung 3, the generated kernel"),
+    (2, "Rung 4 · flash attention", "faster", "the (T, T) attention matrix never written to GPU memory: 130 → 96 ms", "this tab: rung 4, FlashAttention 1 and 2"),
+    (2, "Rung 5 · vocab 50,304 (a multiple of 2⁷)", "faster", "no ragged last tile in the classifier's matmul: 96 → 93 ms", "this tab: rung 5, study note 27"),
+]
+
+
+def added_so_far(section):
+    st.markdown(f"**What we have added so far, Sections 1{' and 2' if section == 2 else ''} · 到目前為止加了甚麼**")
+    st.dataframe(pd.DataFrame([dict(section=s, step=n, kind=k, what_it_does=w, where_to_see_it=e) for s, n, k, w, e in ADDED if s <= section]),
+                 hide_index=True, width="stretch", key=f"added_{section}")
+    st.caption("kind: setup = what training needs before anything else; check = catches a mistake before it costs time; better = the model learns better; faster = the same result in less time. "
+               "setup 是訓練的前提；check 在浪費時間之前抓出錯誤；better 令模型學得更好；faster 用更少時間得到同一結果。The ms are the video's, on one A100, B = 16, T = 1,024.")
+
+
+
 # ---------------------------------------------------------------------------------------------------- 4 · Train
 with t_train:
     st.subheader("Batches: x and y from B·T + 1 tokens · 批次")
@@ -692,8 +722,9 @@ with t_train:
         scaled += n_add ** -0.5 * r
     st.caption(f"After {n_add} additions of N(0, 1): std {plain.std():.2f} (√n = {n_add ** 0.5:.2f}); "
                f"with each scaled by n^−0.5 first: {scaled.std():.2f}. GPT-2 has n = 2 × 12 = 24.")
+    added_so_far(1)
 
-# ---------------------------------------------------------------------------------------------------- 5 · Speed (Section 2)
+# ---------------------------------------------------------------------------------------------------- 5 · Optimization (Section 2)
 def tf32(t):
     """float32 with its mantissa rounded to TF32's 10 bits (round to nearest even), as the A100's Tensor Cores do inside a matmul."""
     i = t.contiguous().view(torch.int32).to(torch.int64)
@@ -749,15 +780,90 @@ def autocast_trace(dv, dt):
     return rows + [dict(operation="weights", runs_in=str(m.lm_head.weight.dtype).replace("torch.", ""))]
 
 
+def gelu_by_hand(x):
+    """GPT-2's tanh GELU written out: each step is its own PyTorch operation, so its own kernel and its own trip to memory."""
+    return 0.5 * x * (1.0 + torch.tanh(math.sqrt(2.0 / math.pi) * (x + 0.044715 * torch.pow(x, 3.0))))
+
+
+def bytes_moved(fn, *args):
+    """Run fn eagerly and add up, for every operation, the bytes it reads (its tensor inputs) and writes (its outputs):
+    what each separate kernel moves between memory and the chip. Returns (operations, bytes)."""
+    from torch.utils._python_dispatch import TorchDispatchMode
+
+    class Count(TorchDispatchMode):
+        def __init__(self):
+            super().__init__()
+            self.ops = self.bytes = 0
+
+        def __torch_dispatch__(self, func, types, args=(), kwargs=None):
+            r = func(*args, **(kwargs or {}))
+            ts = [a for a in args if torch.is_tensor(a)] + [t for t in (r if isinstance(r, (tuple, list)) else [r]) if torch.is_tensor(t)]
+            self.ops += 1
+            self.bytes += sum(t.numel() * t.element_size() for t in ts)
+            return r
+    with Count() as c:
+        fn(*args)
+    return c.ops, c.bytes
+
+
+@st.cache_data(show_spinner="compiling GELU with torch.compile (the first time takes about 10 s)")
+def compiled_gelu():
+    """Compile gelu_by_hand for the CPU. Returns the kernel Inductor generated (its #include line, a local path, dropped) and timings."""
+    from torch._inductor.utils import run_and_get_code
+    torch._dynamo.reset()
+    x = torch.randn(4 * 1024, 3072)
+    f = torch.compile(gelu_by_hand)
+    _, sources = run_and_get_code(f, x)
+    src = sources[0]
+    i = src.find("async_compile.cpp('''")
+    kernel = "\n".join(line for line in src[i:src.find("''')", i)].split("\n")[1:] if not line.startswith("#include"))
+    ms = {"by hand: 8 operations": median_ms(lambda: gelu_by_hand(x), "cpu"), "torch.compile: 1 fused kernel": median_ms(lambda: f(x), "cpu"),
+          "F.gelu: PyTorch's own kernel": median_ms(lambda: F.gelu(x, approximate="tanh"), "cpu")}
+    return kernel, ms, bytes_moved(gelu_by_hand, x), x.numel() * x.element_size()
+
+
 with t_speed:
-    st.subheader("Section 2: the same model, about 11× faster · 第二節：同一模型，快約 11 倍")
+    st.subheader("Section 2 · Optimization: the same model and the same loss, about 11× faster · 第二節：優化，同一模型、同一損失，快約 11 倍")
     chapter(4938, "SECTION 2: Let’s make it fast. GPUs, mixed precision, 1000ms")
     shape_box({"speed-2", "speed-5", "speed-6"}, "every reshape in Section 2 · 第二節的每個形狀")
-    st.caption("The A100 times are the video's (one GPU, B = 16, T = 1,024). Each button below measures, on the device chosen in the sidebar, the mechanism behind "
-               "one speed-up. A Mac has no Tensor Cores, so TF32 is emulated, and with PyTorch 2.1.2 autocast and torch.compile do not run on mps. "
-               "A100 的時間取自影片；下面每個按鈕在側欄所選的裝置上，量度一項加速背後的機制。")
-    st.dataframe(pd.DataFrame([dict(stage=n, ms_per_step=ms, tokens_per_second=round(16 * 1024 / (ms / 1000))) for n, ms in
-                               [("float32", 1000), ("TF32", 333), ("bfloat16", 300), ("torch.compile", 130), ("flash attention", 96), ("vocab 50,304", 93)]]), hide_index=True)
+    st.markdown("""
+**The ladder.** Each rung keeps every change before it. None changes what the model computes, only how the GPU computes it: the loss stays about the
+same while one training step gets faster. The times are the video's, on one A100 (B = 16, T = 1,024). Colab's `colab/section2.ipynb` runs the same
+ladder on a real NVIDIA GPU; the buttons below measure the mechanism behind each rung on this machine.
+**階梯**：每一級保留之前的所有改動。沒有一級改變模型算的東西，只改變 GPU 怎樣算：損失幾乎不變，每步變快。時間取自影片（一張 A100）。
+
+| rung | change in the code | what it removes | ms per step |
+|---|---|---|---|
+| 0 | float32, four-line attention, GELU and the rest as separate operations | (the starting point) | 1,000 |
+| 1 | `torch.set_float32_matmul_precision("high")` | slow float32 arithmetic: matmuls move to the Tensor Cores (TF32) | 333 |
+| 2 | `with torch.autocast(device_type, dtype=torch.bfloat16):` | half the bytes for most matmuls and their outputs | 300 |
+| 3 | `model = torch.compile(model)` | trips to GPU memory between operations, and Python between kernels | 130 |
+| 4 | `F.scaled_dot_product_attention(q, k, v, is_causal=True)` | the (T, T) attention matrix in GPU memory | 96 |
+| 5 | `GPTConfig(vocab_size=50304)` | a ragged last tile: 50,304 = 2⁷ × 3 × 131 | 93 |
+
+"Manual → fused": rung 0 runs the operations as written by hand (attention's four lines, GELU's eight steps); rungs 3 and 4 hand the same
+mathematics to a compiler or one library call, which fuses them. · 「手寫 → 融合」：第 0 級照手寫逐個運算執行；第 3、4 級把同一套數學交給編譯器或一個函式庫呼叫來融合。
+""")
+
+    # ---- rung 0
+    st.markdown("### Rung 0 · Measure first: float32, and honest timing · 先量度：float32 與誠實的計時")
+    st.code('''# Rung 0 (1:22:18): float32 everywhere, attention as four separate operations. Time one training step.
+model = GPT(GPTConfig()).to("cuda")
+optimizer = torch.optim.AdamW(model.parameters(), lr=3e-4)
+for step in range(50):
+    t0 = time.time()
+    x, y = train_loader.next_batch()
+    x, y = x.to("cuda"), y.to("cuda")
+    optimizer.zero_grad()
+    logits, loss = model(x, y)
+    loss.backward()
+    optimizer.step()
+    torch.cuda.synchronize()          # the CPU only queues GPU kernels: wait for them, or dt measures the queueing
+    dt = time.time() - t0
+    tokens_per_sec = (train_loader.B * train_loader.T) / dt   # the number to compare across rungs and machines
+    print(f"step {step}, loss {loss.item():.4f}, dt {1000 * dt:.0f} ms, tok/s {tokens_per_sec:.0f}")''', language="python")
+    st.caption("The A100 times are the video's (one GPU, B = 16, T = 1,024). A Mac has no Tensor Cores, so TF32 is emulated, and with PyTorch 2.1.2 autocast and "
+               "torch.compile do not run on mps. A100 的時間取自影片；Mac 沒有 Tensor Core。")
 
     st.markdown("**NVIDIA A100 against Apple M2 Max: the official figures · 官方規格對比**")
     st.dataframe(pd.DataFrame([
@@ -772,85 +878,35 @@ with t_speed:
     st.caption("Sources, read 2026-11-29: [NVIDIA A100](https://www.nvidia.com/en-us/data-center/a100/) (A100 80GB SXM column) · "
                "[Apple, M2 Pro and M2 Max](https://www.apple.com/newsroom/2023/01/apple-unveils-m2-pro-and-m2-max-next-generation-chips-for-next-level-workflows/) · "
                "[Apple, M5](https://www.apple.com/newsroom/2025/10/apple-unleashes-m5-the-next-big-leap-in-ai-performance-for-apple-silicon/)")
-    if st.button(f"Measure this machine: matmul TFLOPS and bandwidth on {st.session_state.get('device', 'cpu')}", key="sp_spec"):
-        dv, rows = st.session_state.get("device", "cpu"), []
+    d = st.session_state.get("device", "cpu")
+    c = st.columns(2)
+    if c[0].button(f"Measure this machine: matmul TFLOPS and bandwidth on {d}", key="sp_spec"):
+        rows = []
         for dt in (torch.float32, torch.float16, torch.bfloat16):
             try:
-                a = torch.randn(2048, 2048, device=dv, dtype=dt)
-                rows.append(dict(dtype=str(dt).replace("torch.", ""), result=f"{2 * 2048**3 / (median_ms(lambda: a @ a, dv) / 1000) / 1e12:.2f} TFLOPS"))
+                a = torch.randn(2048, 2048, device=d, dtype=dt)
+                rows.append(dict(dtype=str(dt).replace("torch.", ""), result=f"{2 * 2048**3 / (median_ms(lambda: a @ a, d) / 1000) / 1e12:.2f} TFLOPS"))
             except Exception as e:  # e.g. bfloat16 on mps with PyTorch 2.1.2
                 rows.append(dict(dtype=str(dt).replace("torch.", ""), result=f"{type(e).__name__}: {str(e).splitlines()[0][:80]}"))
-        xb_ = torch.empty(2**26, device=dv)
-        rows.append(dict(dtype="copy, 256 MB", result=f"{2 * xb_.numel() * 4 / (median_ms(lambda: xb_.clone(), dv) / 1000) / 1e9:.0f} GB/s"))
+        xb_ = torch.empty(2**26, device=d)
+        rows.append(dict(dtype="copy, 256 MB", result=f"{2 * xb_.numel() * 4 / (median_ms(lambda: xb_.clone(), d) / 1000) / 1e9:.0f} GB/s"))
         st.dataframe(pd.DataFrame(rows), hide_index=True)
         st.caption("Measured now on this machine. On the study page's M2 Max: 10.6 TFLOPS float32, 10.9 float16, bfloat16 not supported on mps, 297 GB/s.")
-
-    st.markdown("**A number in four formats · 一個數的四種格式**")
-    chapter(5978, "float16, gradient scalers, bfloat16, 300ms")
-    xv = st.number_input("a number", value=0.1, format="%.10g", key="fmt_x")
-    x32 = torch.tensor([xv], dtype=torch.float32)
-    st.dataframe(pd.DataFrame([dict(format=n, value_kept=f"{v:.10g}", exponent_bits=e, mantissa_bits=m, gap_after_1=f"{g:.3g}", largest=f"{mx:.3g}") for n, v, e, m, g, mx in [
-        ("float64 (CPU only on a Mac)", torch.tensor([xv], dtype=torch.float64).item(), 11, 52, torch.finfo(torch.float64).eps, torch.finfo(torch.float64).max),
-        ("float32", x32.item(), 8, 23, torch.finfo(torch.float32).eps, torch.finfo(torch.float32).max),
-        ("TF32 (emulated)", tf32(x32).item(), 8, 10, 2 ** -10, torch.finfo(torch.float32).max),
-        ("bfloat16", x32.to(torch.bfloat16).item(), 8, 7, torch.finfo(torch.bfloat16).eps, torch.finfo(torch.bfloat16).max),
-        ("float16", x32.to(torch.float16).item(), 5, 10, torch.finfo(torch.float16).eps, torch.finfo(torch.float16).max)]]), hide_index=True, key="fmt_table")
-    st.caption("Try 70000: float16 overflows to inf (its largest number is 65,504), bfloat16 keeps it coarsely. Try 1e-8: float16 rounds it to 0, which is why float16 training needs a gradient scaler.")
-
-    d = st.session_state.get("device", "cpu")
-    c = st.columns(4)
-    if c[0].button(f"Honest timing on {d}", key="sp_sync"):
+    if c[1].button(f"Honest timing on {d}", key="sp_sync"):
         a = torch.randn(2048, 2048, device=d); a @ a; sync(d)
         t0 = time.perf_counter(); b = a @ a; t1 = time.perf_counter(); sync(d); t2 = time.perf_counter()
         st.caption(f"{d}: a 2,048 × 2,048 matmul returned after {1000 * (t1 - t0):.2f} ms and finished after {1000 * (t2 - t0):.2f} ms. "
                    "On a GPU the first number is only the queueing; time with a synchronise.")
-    if c[1].button(f"Fused GELU on {d}", key="sp_fuse"):
-        x = torch.randn(4 * 1024, 3072, device=d)
-        manual = lambda: 0.5 * x * (1.0 + torch.tanh(math.sqrt(2 / math.pi) * (x + 0.044715 * torch.pow(x, 3.0))))  # noqa: E731
-        st.caption(f"GELU on (4·1024, 3072), {d}: by hand, 8 operations, {median_ms(manual, d):.2f} ms; PyTorch's one kernel {median_ms(lambda: F.gelu(x, approximate='tanh'), d):.2f} ms.")
-    if c[2].button(f"Attention: one call on {d}", key="sp_flash"):
-        q, k, v = (torch.randn(4, 12, 1024, 64, device=d) for _ in range(3))
-        mask = torch.tril(torch.ones(1024, 1024, device=d)).bool()
-
-        def four_lines():
-            att = (q @ k.transpose(-2, -1)) * (1.0 / math.sqrt(64))
-            att = att.masked_fill(~mask, float("-inf"))
-            return F.softmax(att, dim=-1) @ v
-        same = (four_lines() - F.scaled_dot_product_attention(q, k, v, is_causal=True)).abs().max().item()
-        st.caption(f"B = 4, 12 heads, T = 1,024 on {d}: four lines {median_ms(four_lines, d):.1f} ms, "
-                   f"F.scaled_dot_product_attention {median_ms(lambda: F.scaled_dot_product_attention(q, k, v, is_causal=True), d):.1f} ms; largest difference {same:.1e}.")
-    if c[3].button(f"50,257 vs 50,304 on {d}", key="sp_nice"):
-        h = torch.randn(4096, 768, device=d)
-        ms = {V: median_ms(lambda W=torch.randn(V, 768, device=d): h @ W.T, d) for V in (50257, 50304)}
-        st.caption(f"lm_head's matmul (4,096 × 768 times 768 × V) on {d}: 50,257 rows {ms[50257]:.1f} ms, 50,304 rows {ms[50304]:.1f} ms. "
-                   "50,304 = 2⁷ × 3 × 131; the gain in the video comes from the A100's kernels.")
-
-    st.markdown("**Autocast, operation by operation · autocast 逐個運算看** (study note 25)")
-    st.caption("Karpathy says he does not know exactly which operations autocast keeps in float32. This traces our model's forward pass and loss and shows "
-               "the precision each operation ran in. The CPU's and the Apple GPU's answers differ; see study note 25. "
-               "追蹤模型前向傳播和損失裡每個運算實際用的精度。")
-    ac_dt = st.radio("autocast type", ["bfloat16", "float16"], horizontal=True, key="ac_dt")
-    if st.button(f"Trace autocast on {d} in {ac_dt}", key="sp_trace"):
-        st.dataframe(pd.DataFrame(autocast_trace(d, getattr(torch, ac_dt))), hide_index=True, key="ac_table")
-    st.code('''torch.set_float32_matmul_precision("high")       # 1. once, at the top: float32 matmuls may use TF32 (NVIDIA Ampere and newer)
-model = GPT(GPTConfig()).to(device)              # 2. the weights stay float32: no model.half() or model.bfloat16()
-optimizer = torch.optim.AdamW(model.parameters(), lr=3e-4)
-scaler = torch.amp.GradScaler(device_type, enabled=(dtype == torch.float16))   # 3. float16 only; otherwise it does nothing
-for step in range(max_steps):
-    optimizer.zero_grad()
-    with torch.autocast(device_type=device_type, dtype=dtype, enabled=(dtype != torch.float32)):   # 4. the forward pass and the loss
-        logits, loss = model(x, y)
-    scaler.scale(loss).backward()                # 5. outside autocast
-    scaler.unscale_(optimizer)                   # 6. back to real gradient sizes before clipping
-    norm = torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
-    scaler.step(optimizer)                       # 7. skips the step if a gradient overflowed
-    scaler.update()''', language="python")
-    st.caption("This is the study page's code, run there on an M2 Max with PyTorch 2.11 in four setups. `torch.amp.GradScaler` needs a newer PyTorch than 2.1.2, which has only `torch.cuda.amp.GradScaler`.")
 
     st.markdown("**Watch every step: loss, dt, tokens/s · 每一步的檢查** (study note 26)")
     st.caption("steplog.py writes one line per step and checks it: init (step 0's loss far from ln 50,257 = 10.82), nonfinite (NaN or inf: the run stops), "
                "warmup (the first step, left out of the median) and slow (more than 2 × the median of the earlier steps). "
                "每步一行，並檢查起始損失、NaN、熱身步和慢步。")
+    st.code('''log = StepLog("run.jsonl", tokens_per_step=B * T, device=device)   # one JSON line per step, plus the checks
+for step in range(max_steps):
+    log.start()                    # synchronises, then starts the clock
+    ...                            # the training step
+    log.end(step, loss)            # synchronises, stops the clock, writes loss, dt_ms, tok_s and any flags''', language="python")
     if st.button(f"Train 10 logged steps on {d}: B = 4, T = 128, tiny Shakespeare", key="sp_log"):
         import tempfile
         loader = DataLoaderLite(torch.tensor(encoding().encode(shakespeare())), 4, 128)
@@ -873,6 +929,166 @@ for step in range(max_steps):
         st.dataframe(df, hide_index=True, key="log_table")
         for col, name in zip(st.columns(3), ("loss", "dt_ms", "tok_s")) if rows else ():
             col.caption(name); col.line_chart(df.set_index("step")[[name]], height=160)
+
+    # ---- rung 1
+    st.markdown("### Rung 1 · TF32: the same float32 code on the Tensor Cores · TF32")
+    chapter(5294, "Tensor Cores, timing the code, TF32 precision, 333ms")
+    st.code('''# Rung 1: one line, once, before training. Every float32 matmul may now use the Tensor Cores: inside the multiply the inputs
+# keep 10 of their 23 mantissa bits (TF32); the inputs, the outputs and the sums stay float32. Needs an NVIDIA Ampere GPU or newer.
+torch.set_float32_matmul_precision("high")      # "highest" = full float32 (the default); "high" = TF32 allowed''', language="python")
+    st.markdown("**A number in four formats · 一個數的四種格式**")
+    xv = st.number_input("a number", value=0.1, format="%.10g", key="fmt_x")
+    x32 = torch.tensor([xv], dtype=torch.float32)
+    st.dataframe(pd.DataFrame([dict(format=n, value_kept=f"{v:.10g}", exponent_bits=e, mantissa_bits=m, gap_after_1=f"{g:.3g}", largest=f"{mx:.3g}") for n, v, e, m, g, mx in [
+        ("float64 (CPU only on a Mac)", torch.tensor([xv], dtype=torch.float64).item(), 11, 52, torch.finfo(torch.float64).eps, torch.finfo(torch.float64).max),
+        ("float32", x32.item(), 8, 23, torch.finfo(torch.float32).eps, torch.finfo(torch.float32).max),
+        ("TF32 (emulated)", tf32(x32).item(), 8, 10, 2 ** -10, torch.finfo(torch.float32).max),
+        ("bfloat16", x32.to(torch.bfloat16).item(), 8, 7, torch.finfo(torch.bfloat16).eps, torch.finfo(torch.bfloat16).max),
+        ("float16", x32.to(torch.float16).item(), 5, 10, torch.finfo(torch.float16).eps, torch.finfo(torch.float16).max)]]), hide_index=True, key="fmt_table")
+    st.caption("Try 70000: float16 overflows to inf (its largest number is 65,504), bfloat16 keeps it coarsely. Try 1e-8: float16 rounds it to 0, which is why float16 training needs a gradient scaler.")
+
+    # ---- rung 2
+    st.markdown("### Rung 2 · bfloat16 autocast: 16 bits where it is safe · bfloat16 autocast")
+    chapter(5978, "float16, gradient scalers, bfloat16, 300ms")
+    st.code('''torch.set_float32_matmul_precision("high")       # 1. once, at the top: float32 matmuls may use TF32 (NVIDIA Ampere and newer)
+model = GPT(GPTConfig()).to(device)              # 2. the weights stay float32: no model.half() or model.bfloat16()
+optimizer = torch.optim.AdamW(model.parameters(), lr=3e-4)
+scaler = torch.amp.GradScaler(device_type, enabled=(dtype == torch.float16))   # 3. float16 only; otherwise it does nothing
+for step in range(max_steps):
+    optimizer.zero_grad()
+    with torch.autocast(device_type=device_type, dtype=dtype, enabled=(dtype != torch.float32)):   # 4. the forward pass and the loss
+        logits, loss = model(x, y)
+    scaler.scale(loss).backward()                # 5. outside autocast
+    scaler.unscale_(optimizer)                   # 6. back to real gradient sizes before clipping
+    norm = torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+    scaler.step(optimizer)                       # 7. skips the step if a gradient overflowed
+    scaler.update()''', language="python")
+    st.caption("This is the study page's code, run there on an M2 Max with PyTorch 2.11 in four setups. `torch.amp.GradScaler` needs a newer PyTorch than 2.1.2, which has only `torch.cuda.amp.GradScaler`.")
+    st.markdown("**Autocast, operation by operation · autocast 逐個運算看** (study note 25)")
+    st.caption("Karpathy says he does not know exactly which operations autocast keeps in float32. This traces our model's forward pass and loss and shows "
+               "the precision each operation ran in. The CPU's and the Apple GPU's answers differ; see study note 25. "
+               "追蹤模型前向傳播和損失裡每個運算實際用的精度。")
+    ac_dt = st.radio("autocast type", ["bfloat16", "float16"], horizontal=True, key="ac_dt")
+    if st.button(f"Trace autocast on {d} in {ac_dt}", key="sp_trace"):
+        st.dataframe(pd.DataFrame(autocast_trace(d, getattr(torch, ac_dt))), hide_index=True, key="ac_table")
+
+    # ---- rung 3
+    st.markdown("### Rung 3 · torch.compile, and where the time really goes: the GPU's memory · torch.compile 與 GPU 的記憶體")
+    chapter(6495, "torch.compile, Python overhead, kernel fusion, 130ms")
+    st.markdown("""
+**The memory ladder of a GPU.** A GPU computes in its streaming multiprocessors. Each has a small amount of very fast
+memory on the chip: registers, and SRAM (shared memory / L1) that its threads share. Further away are a larger L2 cache and then HBM, the
+GPU's main memory (80 GB on the A100 80GB, read at 2,039 GB/s; table above). HBM is large and fast by any other standard, but the arithmetic
+units are faster still: at 312 TFLOPS of bfloat16 and 2,039 GB/s, a kernel must do about 150 operations for every number it brings from HBM,
+or the arithmetic units wait.
+GPU 的記憶體階梯：運算在 streaming multiprocessor 進行，每個有晶片上很快但很小的暫存器和 SRAM；外面是較大的 L2，再外面是 HBM（A100 80GB：80 GB、每秒 2,039 GB）。
+算術單元比 HBM 快得多：每從 HBM 取一個數，要做約 150 次運算，算術單元才不會閒着。
+
+**Two kinds of operations.** A matmul reuses every number it loads many times (once for every output column it contributes to), so it can keep the
+arithmetic units busy: *compute-bound*. GELU, adding, scaling and masking use each number once or twice: *memory-bound*, their time is the time
+to move the numbers. In eager PyTorch every operation is a separate kernel: it reads its inputs from HBM and writes its result back to HBM,
+and Python decides, one operation at a time, which kernel to launch next.
+兩種運算：矩陣乘法每個數重用很多次，受算力限制；GELU、加法、縮放、遮罩每個數只用一兩次，受記憶體限制，時間花在搬數。eager PyTorch 每個運算是一個 kernel，各自從 HBM 讀、寫回 HBM。
+
+**What `torch.compile` does.** TorchDynamo reads the Python of `forward` once and records the whole graph of operations; TorchInductor then
+writes new kernels (Triton on an NVIDIA GPU, C++ on a CPU) in which chains of memory-bound operations are *fused*: each number is loaded once,
+every step is done in registers, and only the result is stored. Python no longer runs between operations. The first step pays for compiling.
+torch.compile：TorchDynamo 把 forward 的整個運算圖記錄下來；TorchInductor 再寫出新的 kernel，把一串受記憶體限制的運算融合：每個數只載入一次，在暫存器裡做完，只寫回結果。
+""")
+    st.code('''# Rung 3: one line after building the model. The first steps compile (slow); the later ones run fused kernels.
+model = GPT(GPTConfig()).to(device)
+model = torch.compile(model)       # same model, same weights, same loss: only the kernels change''', language="python")
+    st.caption("A100 ratio: 312e12 / 2,039e9 ≈ 153 operations per number loaded, from the specs table above (bfloat16 Tensor Core peak; real kernels reach less).")
+    if st.button("See what torch.compile writes for GELU, and time it (CPU)", key="sp_compile"):
+        kernel, ms, (n_ops, moved), size = compiled_gelu()
+        st.markdown(f"GELU by hand on a (4,096, 3,072) float32 tensor ({size / 1e6:.1f} MB): **{n_ops} separate operations moving {moved / 1e6:.0f} MB** in and out of "
+                    f"memory, measured operation by operation. Fused, the same GELU reads the tensor once and writes the result once: **{2 * size / 1e6:.0f} MB**, "
+                    f"{moved / (2 * size):.0f}× less. The kernel Inductor generated: one loop, one load (`in_ptr0`), every step in temporaries (registers), one store (`out_ptr0`).")
+        st.code(kernel, language="cpp")
+        st.dataframe(pd.DataFrame([dict(version=k, ms=round(v, 2)) for k, v in ms.items()]), hide_index=True, key="compile_table")
+        st.caption("On this CPU the gain is small: its caches hold part of the tensor between operations, and an elementwise loop is cheap. On a GPU, "
+                   "where each eager operation goes back to HBM, fusion is the 300 → 130 ms of the video. 在 CPU 上收益小：快取保留了部分數據；在 GPU 上每個 eager 運算都回到 HBM。")
+
+    # ---- rung 4
+    st.markdown("### Rung 4 · Flash attention: fusion that a compiler cannot find · Flash attention")
+    chapter(7218, "flash attention, 96ms")
+    st.code('''# Rung 4: inside CausalSelfAttention.forward, replace the four lines
+#   att = (q @ k.transpose(-2, -1)) * (1.0 / math.sqrt(k.size(-1)))    # scores: (B, nh, T, T) written to HBM
+#   att = att.masked_fill(self.bias[:, :, :T, :T] == 0, float("-inf"))  # read and written again
+#   att = F.softmax(att, dim=-1)                                         # again
+#   y = att @ v                                                          # read once more
+# with one call. It computes the same numbers block by block in SRAM, never storing the (T, T) matrix.
+y = F.scaled_dot_product_attention(q, k, v, is_causal=True)''', language="python")
+    st.markdown("""
+**Why a compiler cannot fuse attention by itself.** Softmax divides by the sum of a whole row, and subtracts the row's maximum first so `exp` does not
+overflow: no output is final until the whole row has been seen. FlashAttention computes it anyway in one pass with the **online softmax**: it walks
+along the row in blocks, keeping a running maximum `m` and a running sum `l`; when a block brings a larger maximum, everything summed so far is
+multiplied by `exp(m_old − m_new)`. The answer is exact, not an approximation. It does more arithmetic than the four lines and moves far fewer bytes.
+為甚麼編譯器自己融合不了注意力：softmax 要整行的最大值和總和，輸出才確定。FlashAttention 用 online softmax 一次走完：逐塊前進，保留目前的最大值 m 和總和 l；新塊帶來更大的最大值時，
+之前的總和乘以 exp(m_old − m_new)。結果是精確的。它多做算術，但少搬很多數據。
+
+**FlashAttention 1 (2022) and 2 (2023), written out.** `flash_attention.py` writes both algorithms as plain PyTorch loops, from the papers' Algorithm 1,
+with a counter of every number moved to or from "HBM" (each tensor outside the loops). The differences:
+
+| | FlashAttention 1 | FlashAttention 2 |
+|---|---|---|
+| outer loop | blocks of K and V | blocks of Q |
+| a Q block's running O, l, m | read from HBM and written back on every visit | stay on the chip; O written once |
+| normalising O | divided by l after every block | kept unnormalised, divided once at the end |
+| saved for the backward pass | m and l | only the logsumexp L = m + log l |
+| on a GPU | parallel over batch and heads | also over Q blocks, so long sequences fill the chip |
+
+FlashAttention 2 also splits the work inside a block differently between warps (Q split instead of K), which plain PyTorch cannot show.
+The backward pass recomputes the attention block by block from Q, K, V and L instead of storing it. 兩版的分別見上表；FlashAttention 2 也改變了 warp 之間的分工，純 PyTorch 表達不到。
+""")
+    st.code(inspect.getsource(fa.flash1), language="python")
+    st.code(inspect.getsource(fa.flash2), language="python")
+    c = st.columns(2)
+    if c[0].button("Run FlashAttention 1 and 2 against the four lines: T = 1,024, one head of 64, CPU", key="sp_fa"):
+        torch.manual_seed(0)
+        q, k, v = (torch.randn(1024, 64, dtype=torch.float64) for _ in range(3))
+        rows, m0 = [], fa.Mem()
+        t0 = time.perf_counter(); ref = fa.naive(q, k, v, True, m0); t_ref = time.perf_counter() - t0
+        rows.append(dict(method="four lines, one kernel each", read=f"{m0.read:,}", written=f"{m0.written:,}", O_divisions="—", max_difference="—", ms=round(1000 * t_ref, 1)))
+        for name, fn in (("FlashAttention 1", fa.flash1), ("FlashAttention 2", fa.flash2)):
+            mem = fa.Mem()
+            t0 = time.perf_counter(); out, _, stats = fn(q, k, v, True, 64, 64, mem); t = time.perf_counter() - t0
+            rows.append(dict(method=name, read=f"{mem.read:,}", written=f"{mem.written:,}", O_divisions=stats["o_divides"],
+                             max_difference=f"{(out - ref).abs().max().item():.1e}", ms=round(1000 * t, 1)))
+        st.dataframe(pd.DataFrame(rows), hide_index=True, key="fa_table")
+        st.caption("Numbers counted, not bytes: float64 here so the comparison is exact. The loops are slow in Python; the counts are what a single CUDA kernel saves. "
+                   "數的是「數字」的個數；Python 迴圈本身慢，計數才是 CUDA kernel 省下的東西。")
+    if c[1].button(f"Attention: four lines against one call on {d}", key="sp_flash"):
+        q, k, v = (torch.randn(4, 12, 1024, 64, device=d) for _ in range(3))
+        mask = torch.tril(torch.ones(1024, 1024, device=d)).bool()
+
+        def four_lines():
+            att = (q @ k.transpose(-2, -1)) * (1.0 / math.sqrt(64))
+            att = att.masked_fill(~mask, float("-inf"))
+            return F.softmax(att, dim=-1) @ v
+        same = (four_lines() - F.scaled_dot_product_attention(q, k, v, is_causal=True)).abs().max().item()
+        st.caption(f"B = 4, 12 heads, T = 1,024 on {d}: four lines {median_ms(four_lines, d):.1f} ms, "
+                   f"F.scaled_dot_product_attention {median_ms(lambda: F.scaled_dot_product_attention(q, k, v, is_causal=True), d):.1f} ms; largest difference {same:.1e}.")
+
+    # ---- rung 5
+    st.markdown("### Rung 5 · Nice numbers: multiples of a power of 2 · 好數字：2 的次方的倍數")
+    chapter(7614, "nice/ugly numbers. vocab size 50257 → 50304, 93ms")
+    st.code('''# Rung 5: pad the vocabulary up to a multiple of 128 = 2^7. GPU kernels work in tiles of 32, 64 or 128 numbers; 50,257 = 29 x 1733
+# has no factor of 2, so the last tile of the classifier's matmul is ragged and needs a slow extra pass.
+model = GPT(GPTConfig(vocab_size=50304))   # 50,304 = 2^7 x 3 x 131. The 47 extra tokens never occur in the data,
+                                           # so their rows are never looked up and training pushes their logits down''', language="python")
+    st.caption("What counts is how many factors of 2 a size has, not whether it is a power of 2: GPT-2's 768 = 2⁸ × 3 divides by 256. Study note 27 has the sources. "
+               "要緊的是一個大小含多少個 2 的因數，而不是它是否 2 的次方。")
+    if st.button(f"50,257 vs 50,304 on {d}", key="sp_nice"):
+        h = torch.randn(4096, 768, device=d)
+        ms = {V: median_ms(lambda W=torch.randn(V, 768, device=d): h @ W.T, d) for V in (50257, 50304)}
+        st.caption(f"lm_head's matmul (4,096 × 768 times 768 × V) on {d}: 50,257 rows {ms[50257]:.1f} ms, 50,304 rows {ms[50304]:.1f} ms. "
+                   "50,304 = 2⁷ × 3 × 131; the gain in the video comes from the A100's kernels.")
+
+    added_so_far(2)
+    st.markdown("**Next: Section 3, the training settings** (2:14:55): AdamW's betas and gradient clipping, the learning-rate schedule, weight decay and fused "
+                "AdamW, gradient accumulation, several GPUs (DDP), FineWeb-Edu, and evaluation with HellaSwag. · 下一節：第三節，訓練設定。")
+    chapter(8095, "SECTION 3: hyperpamaters, AdamW, gradient clipping")
 
 # ---------------------------------------------------------------------------------------------------- Recipe
 with t_recipe:  # the whole video as steps to repeat, each with its check; written by the study page's build_recipe.py
@@ -1083,10 +1299,10 @@ projection, `NANOGPT_SCALE_INIT`), and count every branch that adds. Such models
 Conformer speech model puts a convolution module in every block.
 會。這個數數的是每個 block 往殘差流加了幾次。三個分支就是 N = 3 × 12 = 36、縮放 0.167；仍用 24 的話，殘差流會寬約 1.22 倍。只標記寫進殘差流的那一層。
 
-**23. After seeing the specs: I shouldn't train the model on Apple's GPU, right? I don't even know what precision it provides.** (the 5 · Speed tab)
+**23. After seeing the specs: I shouldn't train the model on Apple's GPU, right? I don't even know what precision it provides.** (the 5 · Optimization tab)
 For a full training run, right: on the study page's M2 Max one pass of 10B tokens would take about 20 days in float32, and with PyTorch 2.1.2 training on
 `mps` gave the CPU's loss but wrong gradients. The precisions are known, though, measured there: float32 works (10.6 TFLOPS); float16 works but is no
-faster (10.9), because the M2's GPU has no Tensor Cores; bfloat16 fails on mps in that PyTorch; TF32 does not exist. The Speed tab's "Measure this machine"
+faster (10.9), because the M2's GPU has no Tensor Cores; bfloat16 fails on mps in that PyTorch; TF32 does not exist. The Optimization tab's "Measure this machine"
 button shows the same for your own device. Use a Mac for writing the model, checking shapes, comparing logits with Hugging Face, the overfit test, short
 runs and sampling, after checking one gradient against the CPU. Train for real on an NVIDIA GPU: Colab's free T4 with float16 and a gradient scaler, or a
 rented A100 or H100 with bfloat16. Apple's own framework, MLX, is built for Apple's GPUs; it was not tested here.
@@ -1094,7 +1310,7 @@ rented A100 or H100 with bfloat16. Apple's own framework, MLX, is built for Appl
 Mac 用來寫模型、查形狀、比對 logits、過擬合測試；真正訓練用 NVIDIA GPU。
 """)
     st.markdown("""
-**24. Before speed, precision: does Apple provide FP64? Can I switch the Apple GPU to FP64?** (the 5 · Speed tab)
+**24. Before speed, precision: does Apple provide FP64? Can I switch the Apple GPU to FP64?** (the 5 · Optimization tab)
 No: Metal, the layer under PyTorch's `mps`, has no 64-bit float type, and PyTorch refuses ("the MPS framework doesn't support float64"). float64 runs on a
 Mac's CPU (on the study page's M2 Max 0.395 TFLOPS against 1.41 in float32, 3.6× slower); the A100 has 9.7 TFLOPS, 19.5 on its FP64 Tensor Cores.
 For training GPT, more precision is not the first priority: float64 keeps 52 mantissa bits, bfloat16 only 7, and GPT-2 trains well in bfloat16. Each
@@ -1105,7 +1321,7 @@ on the A100 bfloat16 is 16 to 32× faster than float64 and holds four times as m
 Apple GPU 不能用 FP64（Metal 沒有 64 位元浮點），CPU 可以但較慢。訓練 GPT 時精度不是首要：批次雜訊遠大於 float32 的捨入，需要精度的地方混合精度仍用 float32。
 
 **25. Extend the autocast part: explain each format and the part of PyTorch's documentation Karpathy says is readable; compare other frameworks, Apple's
-especially; and if I have PyTorch code and want to change the format, how, and where?** ([video 1:39:38](https://www.youtube.com/watch?v=l8pRSuU81PU&t=5978s), around 1:42:39; the 5 · Speed tab)
+especially; and if I have PyTorch code and want to change the format, how, and where?** ([video 1:39:38](https://www.youtube.com/watch?v=l8pRSuU81PU&t=5978s), around 1:42:39; the 5 · Optimization tab)
 The formats: float32 (1 + 8 + 23 bits) holds the weights, gradients and AdamW's m and v; TF32 (1 + 8 + 10) exists only inside NVIDIA's Tensor Cores, for
 float32 matmuls; bfloat16 (1 + 8 + 7) has float32's range, so it needs no gradient scaler; float16 (1 + 5 + 10) stops at 65,504 and needs one.
 The documentation he recommends is [torch.amp](https://docs.pytorch.org/docs/stable/amp.html), only its `torch.autocast` part: never call `.half()` or
@@ -1120,11 +1336,11 @@ documentation describes no autocast (`model.set_dtype(mx.bfloat16)` casts the we
 precision float32 matmuls); Core ML fixes the format at conversion, float16 by default (FLOAT32 for the whole model, or a transform for chosen layers).
 On that M2 Max, a matmul ran at 11.0 TFLOPS in float32, 11.8 in float16 and 5.6 in bfloat16, and one training step took 581 ms in float32, 615 ms with
 float16 autocast and 851 ms with bfloat16: no speed-up on that M2 Max (memory, which 16 bits may save, was not measured).
-How and where: the code in the Speed tab. Choose bfloat16 + TF32 on an A100 or H100, float16 + a gradient scaler on a V100 or T4, float32 on that M2 Max. Never
+How and where: the code in the Optimization tab (rung 2). Choose bfloat16 + TF32 on an A100 or H100, float16 + a gradient scaler on a V100 or T4, float32 on that M2 Max. Never
 `model.bfloat16()` for training: a step of 6e-4 on a weight of 1.0 rounds back to 1.0 in bfloat16, because its next number below 1.0 is 0.99609375.
 四種格式各有用途；文件重點是只包住前向傳播和損失、不要轉換模型；實測顯示 CPU 和 Apple GPU 把不同運算留在 float32；在那部 M2 Max 上 16 位元沒有更快。
 
-**26. Set up a checking mechanism, an observability mechanism, for every step: tokens per second, dt and the loss.** (the 5 · Speed tab)
+**26. Set up a checking mechanism, an observability mechanism, for every step: tokens per second, dt and the loss.** (the 5 · Optimization tab)
 `steplog.py` keeps Karpathy's print line (an honest dt, timed after the GPU finishes, and tok/s = B·T / dt), writes every step to a JSON-lines file and
 checks it: init (step 0's loss more than 1 away from ln 50,257 = 10.82), nonfinite (a NaN or inf loss stops the run), warmup (each run's first step,
 left out of the median) and slow (more than 2 × the median of the run's earlier steps). Each check is tested in the file's self-check by planting its defect,
@@ -1134,5 +1350,26 @@ matmul rather than a data-sheet peak). Later the line gains the gradient norm an
 `log.end(step, loss, norm=norm, lr=lr)`. Then set tokens_per_step to B · T · grad_accum_steps · the number of GPUs, and start the clock after the
 evaluation that runs every 250 steps, or each of those steps is flagged slow.
 `steplog.py` 每步記錄損失、dt、tok/s，並檢查起始損失、NaN、熱身步和慢步；每項檢查都用植入缺陷測試過。
+
+**27. Computers are base 2: should layer widths be powers of 2 (64, 128, 1,024)? Is there research on how many neurons a layer should have?** (the 5 · Optimization tab, rung 5)
+Multiples matter, not powers. The GPU cuts each matrix into tiles, and [NVIDIA's matrix-multiplication guide](https://docs.nvidia.com/deeplearning/performance/dl-performance-matrix-multiplication/index.html)
+asks for sizes that are multiples of 8 numbers in 16-bit formats (64 on the A100), adding that multiples of larger powers of two can help further. So what counts
+is how many factors of 2 a size has: GPT-2's 768 = 2⁸ × 3 is not a power of 2 but divides by 256; 1,000 = 2³ × 5³ divides only by 8; 50,257 has none, hence 50,304.
+Stacking a second 1,024 → 1,024 layer doubles the weights (2²⁰ → 2²¹) because the widths are equal, not because 1,024 is a power of 2.
+The learning itself has no base-2 nature. [Kaplan et al. 2020](https://arxiv.org/abs/2001.08361): total size matters far more than width or depth over a wide range.
+Widths are set as ratios (MLP 4 × the width; heads 64 wide); [Llama's code](https://github.com/meta-llama/llama/blob/main/llama/model.py) takes 8/3 × the width and
+rounds up to a multiple of 256 (4,096 → 11,008 = 43 × 256): the ratio serves learning, the rounding the hardware. [ResNet](https://arxiv.org/abs/1512.03385) doubles
+the channels when the image halves, to keep each layer's compute the same; [RegNet](https://arxiv.org/abs/2003.13678) finds good widths follow a quantized linear rule.
+RAM: a computer's memory is a number of chips times the chip size, so totals need not be powers of 2 (the M2 Max came with 32, 64 or 96 GB); what links memory to
+neurons is that it is read in fixed chunks (128-byte cache lines on that M2 Max), and a row of 768 float32 weights is exactly 24 of them.
+要緊的是倍數，不是次方：一個大小含多少個 2 的因數。學習本身不依賴二進位；研究找到的是總大小和比例。
+
+**28. Rename Speed to Optimization; list every example one by one, from no autocast and no compile to both, and from operations written by hand to compiled ones;
+a large part on torch.compile and the memory architecture; FlashAttention 1 and 2; and in every section, what each step added.** (the 5 · Optimization tab)
+The tab is now a ladder of six rungs, each with its code, commented, and a button that measures its mechanism here. Rung 3 explains the GPU's memory
+(registers and SRAM on the chip, HBM outside), why GELU or a mask is memory-bound while a matmul is not, and shows the kernel `torch.compile` writes for GELU:
+one load, every step in registers, one store. Rung 4 writes out FlashAttention 1 and 2 (`flash_attention.py`) and counts what each moves. The Train and
+Optimization tabs end with a table of what each step added. `colab/section2.ipynb` runs the same ladder on Colab's GPU, after a one-step check of the architecture.
+分頁改為六級階梯；第 3 級講 GPU 記憶體與 compile 生成的 kernel；第 4 級寫出 FlashAttention 1 和 2；訓練和優化分頁結尾各有一張「加了甚麼」表。
 """)
-    st.markdown("**Not yet covered in the tabs · 分頁尚未涵蓋**: Section 2 (making it fast), Section 3 (training like GPT-3), Section 4 (results); the Recipe tab already lists their steps and checks.")
+    st.markdown("**Not yet covered in the tabs · 分頁尚未涵蓋**: Section 3 (training like GPT-3) and Section 4 (results); the Recipe tab already lists their steps and checks.")

@@ -6,21 +6,22 @@ Everything you see is computed when you run it: parameter counts, shapes, OpenAI
 
 ## What is in it
 
-So far it covers Section 1 of the video (0:00 – 1:22:18). Sections 2 to 4 will be added as they are studied: making training fast, training like GPT-3, and the results.
+So far it covers Sections 1 and 2 of the video (0:00 – 2:14:55). Sections 3 and 4 will be added as they are studied: training like GPT-3, and the results.
 
 | Tab | What you can do |
 |---|---|
 | 1 · Target | Count GPT-2's parameters, tensor by tensor, for all four sizes, and set them against the paper's Table 2 and OpenAI's later correction. Meet the second paper Karpathy uses, GPT-3's, whose GPT-3 Small is the same model with a longer context. See the finish line, the validation loss to beat, and time how long one 10B-token pass would take on your machine. Compare the 2017 fixed position waves with GPT-2's learned position table. |
 | 2 · Model | Compare the 2017 Transformer with GPT-2, drawn side by side: what was removed, moved and added, and how the GPT class mirrors it. See the pre-norm block, GELU's tanh form against the exact one, and the shapes through attention for any B, T and number of heads. Load OpenAI's weights by name, with the Conv1D transposes, and compare our logits with Hugging Face's. |
 | 3 · Sample | See the prompt's tokens and the real next-token probabilities, then use top-k sampling from OpenAI's model and from an untrained one. |
-| 4 · Train | Make batches from tiny Shakespeare. Check the loss at the start against ln 50257, overfit one batch, train on fresh batches (DataLoaderLite), check weight tying, and look at the std 0.02 init and the residual scaling. |
+| 4 · Train | Make batches from tiny Shakespeare. Check the loss at the start against ln 50257, overfit one batch, train on fresh batches (DataLoaderLite), check weight tying, and look at the std 0.02 init and the residual scaling. Ends with a table of what each step added. |
+| 5 · Optimization | Section 2 as a ladder, one change at a time: float32 and honest timing, TF32, bfloat16 autocast, `torch.compile`, flash attention, vocab 50,304. Each rung has its code, commented, and a button that measures its mechanism here. |
 | Study notes | One line per step, in English and Traditional Chinese, your questions, and the shapes Sections 2 to 4 will need. |
 
 Every tab opens with a **Shape** table: each line of the video's code that makes or changes a tensor's shape, with the shape before and after. A wrong reshape often runs without an error, so these are worth checking before you write the code. The table comes from `shapes.json`, which is measured by replaying that code on the real model and checked against the shapes read off the video (104 rows, all four sections).
 
-The **5 · Speed** tab covers Section 2: the video's A100 times, a number in float32, TF32 (emulated), bfloat16 and float16, and four buttons that time on your device the mechanism behind each speed-up (honest timing, a fused GELU, the one-call attention, 50,257 against 50,304).
+The **5 · Optimization** tab covers Section 2 as a ladder of six rungs, each keeping the ones before it: the video's A100 times, a number in float32, TF32 (emulated), bfloat16 and float16, and buttons that measure the mechanism behind each rung on your device (honest timing, the kernel `torch.compile` writes for GELU and the bytes it saves, the one-call attention, 50,257 against 50,304). It explains the GPU's memory (registers and SRAM on the chip, HBM outside) and why fusion helps, and writes out FlashAttention 1 and 2 as plain PyTorch loops (`flash_attention.py`, checked against the four-line attention, with a count of every number each version moves; `python flash_attention.py` runs its self-check). It ends with a table of everything Sections 1 and 2 added and why.
 
-The Speed tab also traces autocast operation by operation on your device (which operations run in 16 bits and which stay float32), shows where each piece of mixed-precision code goes, and trains 10 steps under `steplog.py`, which writes one line per step (loss, dt, tokens/s) to a JSON-lines file and flags a wrong starting loss, a NaN loss (the run stops), the warm-up step and a slow step. Use it in your own loop with `log.start()` and `log.end(step, loss)`; `python steplog.py` runs its self-check.
+The Optimization tab also traces autocast operation by operation on your device (which operations run in 16 bits and which stay float32), shows where each piece of mixed-precision code goes, and trains 10 steps under `steplog.py`, which writes one line per step (loss, dt, tokens/s) to a JSON-lines file and flags a wrong starting loss, a NaN loss (the run stops), the warm-up step and a slow step. Use it in your own loop with `log.start()` and `log.end(step, loss)`; `python steplog.py` runs its self-check.
 
 The **Recipe** tab (`RECIPE.md`) turns all four sections of the video into steps to repeat, on GPT-2 or on another open-weight model, each with how to check it and what usually goes wrong, and ends with Karpathy's checks in one list.
 
@@ -33,7 +34,7 @@ pip install -r requirements.txt
 streamlit run app.py
 ```
 
-Or run the same steps on Colab's GPU, cell by cell as in the video: open [`colab/section1.ipynb`](https://colab.research.google.com/github/heliosasdesigner/Reproduce-GPT2-124M-/blob/main/colab/section1.ipynb) in Colab, choose Runtime → Change runtime type → T4 GPU, and run the cells from the top. No Hugging Face sign-in is needed.
+Or run the same steps on Colab's GPU, cell by cell as in the video: open [`colab/section1.ipynb`](https://colab.research.google.com/github/heliosasdesigner/Reproduce-GPT2-124M-/blob/main/colab/section1.ipynb) in Colab, choose Runtime → Change runtime type → T4 GPU, and run the cells from the top. No Hugging Face sign-in is needed. For Section 2, [`colab/section2.ipynb`](https://colab.research.google.com/github/heliosasdesigner/Reproduce-GPT2-124M-/blob/main/colab/section2.ipynb) first checks the architecture with one autocast step from random weights, then trains under autocast, runs the six rungs of the ladder on the GPU, prints the kernel `torch.compile` writes, and compares the four-line attention with the fused call.
 
 Check the app, from the repository folder:
 

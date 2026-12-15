@@ -43,7 +43,7 @@ assert not re.search(r"^\s*(from|import) transformers", (here / "app.py").read_t
 
 at = AppTest.from_file("app.py", default_timeout=900).run()
 assert not at.exception, at.exception
-assert [t.label for t in at.tabs] == ["1 · Target", "2 · Model", "3 · Sample", "4 · Train", "5 · Speed", "Recipe · 做法", "Study notes · 筆記"]
+assert [t.label for t in at.tabs] == ["1 · Target", "2 · Model", "3 · Sample", "4 · Train", "5 · Optimization", "Recipe · 做法", "Study notes · 筆記"]
 assert any("Overfit one batch" in m.value and "Karpathy's checks, in one list" in m.value for m in at.markdown), "the Recipe tab is empty"
 # The paper's Table 2: counted with GPT-1's vocabulary, each size rounds to the printed number; the true count does not (control)
 paper = next(d.value for d in at.dataframe if "paper, Table 2" in d.value.columns)
@@ -86,15 +86,39 @@ at.slider(key="opt_wd").set_value(0.0).run()
 assert not at.exception, at.exception
 end0 = opt_end()
 assert end0["Adam"] == end0["AdamW"] != end["Adam"], end0
-# Speed tab: float16 overflows at 70,000 while bfloat16 keeps it (control: float32 keeps it exactly), and the four timing buttons run
+# Optimization tab: float16 overflows at 70,000 while bfloat16 keeps it (control: float32 keeps it exactly), and the four timing buttons run
 at.number_input(key="fmt_x").set_value(70000.0).run()
 fmt_t = next(d.value for d in at.dataframe if "value_kept" in d.value.columns).set_index("format")["value_kept"]
 assert fmt_t["float16"] == "inf" and fmt_t["bfloat16"] == "70144" and fmt_t["float32"] == "70000", fmt_t
 at.button(key="sp_spec").click().run()
 assert not at.exception and any("TFLOPS" in str(v) for d in at.dataframe if "result" in d.value.columns for v in d.value["result"]), at.exception
-for key, shows in (("sp_sync", "finished after"), ("sp_fuse", "one kernel"), ("sp_flash", "largest difference"), ("sp_nice", "50,304 rows")):
+for key, shows in (("sp_sync", "finished after"), ("sp_flash", "largest difference"), ("sp_nice", "50,304 rows")):
     at.button(key=key).click().run()  # each result shows only in the run its button was pressed
     assert not at.exception and any(shows in c.value for c in at.caption), (key, at.exception)
+# "What we have added so far": 8 steps at the end of the Train tab, 14 at the end of the Optimization tab
+added = [d.value for d in at.dataframe if "where_to_see_it" in d.value.columns]
+assert [len(d) for d in added] == [8, 14] and set(added[1]["kind"]) == {"setup", "check", "better", "faster"}, [len(d) for d in added]
+
+
+def fused(kernel):  # one loop that loads the input once and stores the output once, with no local path in it
+    return kernel.count("in_ptr0[") == 1 and kernel.count("out_ptr0[") == 1 and "#include" not in kernel and "/var/folders" not in kernel
+
+
+def fa_ok(df):  # FlashAttention 1 and 2 match the four lines exactly, and each writes less than the one before it
+    w = [int(x.replace(",", "")) for x in df["written"]]
+    return all(float(x) < 1e-12 for x in df["max_difference"][1:]) and w[2] < w[1] < w[0]
+
+
+at.button(key="sp_compile").click().run()
+assert not at.exception, at.exception
+kernel = next(c.value for c in at.code if "out_ptr0" in c.value)
+assert fused(kernel) and not fused(kernel + "\nout_ptr0[0] = tmp1;"), kernel  # control: a second store means the fusion was lost
+assert len(next(d.value for d in at.dataframe if "version" in d.value.columns)) == 3
+at.button(key="sp_fa").click().run()
+assert not at.exception, at.exception
+fa_df = next(d.value for d in at.dataframe if "O_divisions" in d.value.columns)
+planted = fa_df.copy(); planted.loc[2, "written"] = planted.loc[0, "written"]
+assert fa_ok(fa_df) and not fa_ok(planted), fa_df  # control: FlashAttention 2 writing as much as the four lines must fail
 # autocast, traced op by op on the CPU in bfloat16: the Linear layers drop to bfloat16, LayerNorm and the weights stay float32
 at.radio(key="ac_dt").set_value("bfloat16").run()
 at.button(key="sp_trace").click().run()
