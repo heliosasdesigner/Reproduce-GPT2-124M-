@@ -848,6 +848,39 @@ lines with one library call. The GELU written out step by step in rung 3 is the 
 第 3 級把這些運算鏈交給編譯器融合；第 4 級用一個函式庫呼叫取代注意力的四行。第 3 級逐步寫出的 GELU 是說明融合省了甚麼的例子；模型本身只呼叫一個 GELU。
 """)
 
+    # the ladder as colab/section2.ipynb printed it on Colab's free T4, 2026-12-15: rung, ms per step (median of the steps not compiling),
+    # tokens per second, loss at step 0 and step 11, peak GB above what was held before the rung
+    T4 = [("0 · float32", 1122, 3651, 10.929, 7.353, 9.7), ("1 · + TF32", 1143, 3584, 10.929, 7.353, 9.7), ("2 · + autocast", 463, 8846, 10.929, 7.353, 9.3),
+          ("3 · + torch.compile", 308, 13313, 10.929, 7.353, 6.9), ("4 · + flash attention", 261, 15684, 10.929, 7.353, 4.5), ("5 · + vocab 50,304", 244, 16803, 10.929, 7.389, 4.4)]
+    assert all(abs(4 * 1024 / ms * 1000 - tok) / tok < 0.003 for _, ms, tok, *_ in T4), "a T4 row's ms and tokens per second disagree (B = 4, T = 1,024)"
+    x = lambda i: f"{T4[i - 1][1] / T4[i][1]:.2f}"  # noqa: E731  a rung's time against the rung before
+    st.markdown("**The same ladder on a real GPU: Colab's free T4 · 同一條階梯在真正的 GPU 上：Colab 免費的 T4**")
+    st.dataframe(pd.DataFrame([dict(rung=r, ms_per_step=f"{ms:,}", against_rung_before="—" if i == 0 else f"× {x(i)}", tokens_per_s=f"{tok:,}",
+                                    loss=f"{l0:.3f} → {l11:.3f}", peak_GB=gb) for i, (r, ms, tok, l0, l11, gb) in enumerate(T4)]), hide_index=True)
+    st.markdown(f"""
+`colab/section2.ipynb` on an NVIDIA T4 (compute capability 7.5, 16 GB, PyTorch 2.14.1+cu130), 2026-12-15. Every rung trains 12 steps from the same random
+weights on the same batches, B = 4, T = 1,024; ms is the median of the steps not spent compiling, peak GB only what the rung itself allocated.
+All six rungs: {T4[0][1]:,} → {T4[-1][1]} ms, {T4[0][1] / T4[-1][1]:.1f}× faster (the video's A100: 1,000 → 93 ms, 10.8×, with four times the batch).
+
+- **Rung 1 does nothing here** (× {x(1)}): a T4's Tensor Cores take float16 but neither TF32 nor bfloat16, so float32 matmuls stay on the ordinary float32 units.
+- **Rung 2 is the T4's big jump** (× {x(2)}): float16 is the first format its Tensor Cores take, so autocast does what TF32 and bfloat16 did between them on the A100.
+  float16 overflows where bfloat16 would not, hence the gradient scaler in rung 2's code.
+- **Rung 3** (× {x(3)}) also cuts peak memory, {T4[2][5]} → {T4[3][5]} GB: a fused kernel keeps a chain's in-between results in registers, and the compiled backward
+  pass recomputes some of them instead of storing them (how much each saves was not measured). Compiling costs once: rung 4's first step took 31 s.
+- **Rung 4** (× {x(4)}), {T4[3][5]} → {T4[4][5]} GB: no layer stores its T × T attention matrix. PyTorch's FlashAttention kernel needs an A100 or newer, so on a T4
+  its rules fall back to the memory-efficient kernel (which one ran was not logged). One layer alone (notebook cell 8, float16): the four lines 4.94 ms and 208 MB
+  above the inputs, the fused call 0.54 ms and 6 MB, 9.1× faster; outputs within 0.002, float16's rounding.
+- **Rung 5** (× {x(5)}) changes the last loss, {T4[5][4]} against {T4[4][4]}: the larger embedding table takes more numbers from the random generator, so every
+  weight created after it starts differently (checked on a Mac: same seed, block 0's weights differ between the two vocabularies and match for the same one).
+  Rungs 0 to 4 end at the same loss to three decimals: those changes altered how fast the model computes, not what it computes.
+- **Before the ladder** (cells 4 and 5): one step from random weights passed all 7 checks (loss 10.929 → 9.423 on the same batch, gradient norm 31.12), then
+  50 steps under autocast took the loss from 10.9285 to 6.0587 at 463 to 478 ms a step. Rung 3's GELU by hand compiled on the T4 to one Triton kernel,
+  `triton_poi_fused_add_mul_pow_tanh_0`: one load, one store, every operation in between in registers.
+
+T4 上六級合共快 {T4[0][1] / T4[-1][1]:.1f} 倍（影片的 A100：10.8 倍）。T4 沒有 TF32 和 bfloat16，所以最大的一跳在第 2 級（float16 autocast，要配梯度縮放器）；
+compile 和 flash attention 也把記憶體峰值由 {T4[2][5]} 降到 {T4[4][5]} GB；第 0 到 4 級的最後損失相同，第 5 級因為嵌入表變大、隨機起點不同而略有分別。
+""")
+
     # ---- rung 0
     st.markdown("### Rung 0 · Measure first: float32, and honest timing · 先量度：float32 與誠實的計時")
     st.code('''# Rung 0 (1:22:18): float32 everywhere, attention as four separate operations. Time one training step.
