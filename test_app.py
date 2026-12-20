@@ -44,6 +44,8 @@ assert not re.search(r"^\s*(from|import) transformers", (here / "app.py").read_t
 at = AppTest.from_file("app.py", default_timeout=900).run()
 assert not at.exception, at.exception
 assert [t.label for t in at.tabs] == ["1 · Target", "2 · Model", "3 · Sample", "4 · Train", "5 · Optimization", "Recipe · 做法", "Study notes · 筆記"]
+intro = next(m.value for m in at.markdown if "Karpathy's lecture" in m.value)
+assert all(s in intro for s in ("Sections 1 and 2", "第一、二節", "A100", "T4")), intro
 assert any("Overfit one batch" in m.value and "Karpathy's checks, in one list" in m.value for m in at.markdown), "the Recipe tab is empty"
 # The paper's Table 2: counted with GPT-1's vocabulary, each size rounds to the printed number; the true count does not (control)
 paper = next(d.value for d in at.dataframe if "paper, Table 2" in d.value.columns)
@@ -136,6 +138,7 @@ assert tok_s > 0, tok_s
 at.sidebar.button(key="load_btn").click().run()
 assert not at.exception, at.exception  # loading OpenAI's weights into our class must not fail
 at.button(key="shakes_btn").click().run()
+assert any("preview only" in c.value and "B = 4, T = 32" in c.value for c in at.tabs[3].caption)
 logit_diff = float(next(m.value for m in at.metric if m.label.startswith("largest logit difference")))
 assert logit_diff < 1e-3, logit_diff
 # a button's result shows only in the run where it was pressed, so check each one right after its click
@@ -143,6 +146,12 @@ at.slider(key="steps").set_value(3).run()
 at.button(key="train_btn").click().run()
 assert not at.exception, at.exception
 assert any("same batch (overfit)" in c.value for c in at.caption), "no training result rendered"
+# On the first AdamW step the bias-corrected moments are g and g². Recompute the scalar update from the displayed values.
+proof = next(c.value for c in at.caption if "First AdamW update" in c.value)
+g, before, after = map(float, re.findall(r"-?\d+\.\d+", proof))
+def first_update(w):
+    return math.isclose(w, before * (1 - 3e-4 * 0.01) - 3e-4 * g / (abs(g) + 1e-8), abs_tol=2e-8)
+assert g != 0 and first_update(after) and not first_update(before), proof
 at.button(key="gen").click().run()
 assert not at.exception, at.exception
 assert sum(t.value.startswith("> Hello, I'm a language model,") for t in at.text) == 5, "expected 5 samples"

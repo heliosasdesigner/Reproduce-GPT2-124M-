@@ -1,4 +1,4 @@
-"""Let's reproduce GPT-2 (124M), Section 1, as a runnable study app.
+"""Let's reproduce GPT-2 (124M), Sections 1 and 2, as a runnable study app.
 
 Follows Andrej Karpathy's video https://www.youtube.com/watch?v=l8pRSuU81PU and his code https://github.com/karpathy/build-nanogpt.
 Run:  streamlit run app.py
@@ -108,8 +108,9 @@ with st.sidebar:
     st.caption(f"PyTorch {torch.__version__} · auto-detected: `{auto}` · comparisons and sampling run on the CPU")
 
 st.title("Let's reproduce GPT-2 (124M)")
-st.markdown(f"Runnable notes for [Karpathy's lecture]({VIDEO}), Sections 1 and 2: the target, the model, the first training loop, and the optimization ladder. "
-            "Every number here is computed when you run it. · 第一節：目標、模型、第一個訓練迴圈；每個數字都在你執行時計算。")
+st.markdown(f"In Sections 1 and 2 of [Karpathy's lecture]({VIDEO}), build GPT-2, sample text, train it and speed up each step. "
+            "Run the experiments here and compare your results with the recorded A100 and T4 timings.  \n"
+            "跟著影片第一、二節建出 GPT-2、取樣生成文字、訓練模型，再逐步加速。你可以在這裡執行實驗，和影片的 A100 及 Colab 的 T4 計時紀錄比較。")
 VALLEY = {"h": [0.02, 4.0], "c": [3.0, 2.0], "w0": [-2.5, -1.0], "steps": 100}  # the study page's examples.json "optim" valley
 
 
@@ -633,6 +634,8 @@ with t_train:
 
         st.subheader("The loss at the start, then the first training steps · 起始損失與頭幾步")
         chapter(3173, "cross entropy loss")
+        st.caption("B and T above control the preview only. Both training runs start from the same random weights with B = 4, T = 32. "
+                   "· 上方的 B、T 只控制預覽。兩次訓練都從相同的隨機權重開始，固定用 B = 4、T = 32。")
         st.caption(f"If every token were equally likely, the loss would be −ln(1/50257) = {math.log(50257):.4f}.")
         c = st.columns(2)
         steps = c[0].slider("steps", 1, 50, 20, key="steps")
@@ -651,11 +654,19 @@ with t_train:
                     opt.zero_grad()
                     _, loss = model(x.to(device), y.to(device))
                     loss.backward()
+                    if not fresh and i == 0:
+                        w = model.transformer.h[0].attn.c_attn.weight
+                        before, grad = w[0, 0].detach().clone(), w.grad[0, 0].clone()
                     opt.step()
+                    if not fresh and i == 0:
+                        after = w[0, 0].detach().clone()
                     losses.append(loss.item())  # .item() waits for the device, so the timing is honest
                 curves[name], ms[name] = losses, 1000 * (time.time() - t0) / steps
             st.line_chart(pd.DataFrame(curves), height=260)
             st.caption(" · ".join(f"{k}: {v[0]:.2f} → {v[-1]:.2f}, {ms[k]:.0f} ms/step" for k, v in curves.items()) + " (B = 4, T = 32, AdamW lr 3e-4)")
+            st.caption(f"First AdamW update · 第一次更新　`h[0].attn.c_attn.weight[0, 0]`　"
+                       f"gradient · 梯度 {grad.item():.8f}　weight · 權重 {before.item():.8f} → {after.item():.8f}  \n"
+                       "Each loss was computed before its update. · 圖上每個損失值都在該次更新前算出。")
             w = weights() if st.session_state.get("load") else None
             if w:
                 x, y = DataLoaderLite(tokens, 4, 32).next_batch()
@@ -1091,7 +1102,7 @@ The backward pass recomputes the attention block by block from Q, K, V and L ins
         for name, fn in (("FlashAttention 1", fa.flash1), ("FlashAttention 2", fa.flash2)):
             mem = fa.Mem()
             t0 = time.perf_counter(); out, _, stats = fn(q, k, v, True, 64, 64, mem); t = time.perf_counter() - t0
-            rows.append(dict(method=name, read=f"{mem.read:,}", written=f"{mem.written:,}", O_divisions=stats["o_divides"],
+            rows.append(dict(method=name, read=f"{mem.read:,}", written=f"{mem.written:,}", O_divisions=str(stats["o_divides"]),
                              max_difference=f"{(out - ref).abs().max().item():.1e}", ms=round(1000 * t, 1)))
         st.dataframe(pd.DataFrame(rows), hide_index=True, key="fa_table")
         st.caption("Numbers counted, not bytes: float64 here so the comparison is exact. The loops are slow in Python; the counts are what a single CUDA kernel saves. "
