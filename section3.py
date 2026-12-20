@@ -84,6 +84,30 @@ def accum_steps(B, T, world_size):
     return TOTAL // (B * T * world_size)
 
 
+def mse_comparison():
+    net = torch.nn.Linear(16, 1, bias=False, dtype=torch.float64)
+    x = torch.randn(4, 16, dtype=torch.float64)
+    y = torch.randn(4, 1, dtype=torch.float64)
+    K = len(x)
+
+    # A. One batch. MSE averages over all four examples.
+    loss = F.mse_loss(net(x), y)
+    loss.backward()
+    full = loss.item(), net.weight.grad.clone()
+
+    # B. One example per backward. Keep the same weights.
+    def split(divisor):
+        net.zero_grad(set_to_none=True)
+        total = 0.0
+        for i in range(K):
+            loss = F.mse_loss(net(x[i]), y[i]) / divisor
+            total += loss.item()
+            loss.backward()
+        return total, net.weight.grad.clone()
+
+    return full, split(1), split(K)
+
+
 def accumulation_example():
     """Compare one mean loss with four backward calls on the same four targets."""
     targets = torch.tensor([0., 2., -2., 1.5], dtype=torch.float64)

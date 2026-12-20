@@ -6,7 +6,7 @@ Run the parameter counts, weight loading, sampling and first training steps on y
 
 ## What is in it
 
-The study tabs cover Sections 1–3 (0:00 – 3:43:05). Recipe also outlines the results in Section 4.
+The app uses English headings and explanations with Traditional Chinese captions. The study tabs cover Sections 1–3 (0:00 – 3:43:05). Recipe also outlines the results in Section 4.
 
 | Tab | What you can do |
 |---|---|
@@ -15,7 +15,7 @@ The study tabs cover Sections 1–3 (0:00 – 3:43:05). Recipe also outlines the
 | 3 · Sample | See the prompt's tokens and the real next-token probabilities, then use top-k sampling from OpenAI's model and from an untrained one. |
 | 4 · Train | Preview batches from tiny Shakespeare. Train with B = 4 and T = 32, compare repeated and fresh batches, and verify the first AdamW update on one attention weight. Check weight tying, initialisation and residual scaling. |
 | 5 · Optimization | Section 2 as a ladder, one change at a time: float32 and honest timing, TF32, bfloat16 autocast, `torch.compile`, flash attention, vocab 50,304. Each rung has its code, commented, and a button that measures its mechanism here. |
-| 6 · Train like GPT-3 | Follow nine topics from AdamW settings and clipping to gradient accumulation, data parallelism and evaluation. Compare cosine, constant, linear and exponential learning rates. Run eight tiny CPU updates and score four invented endings. |
+| 6 · Train like GPT-3 | Follow nine topics from AdamW settings and clipping to gradient accumulation, data parallelism and evaluation. Compare cosine, constant, linear and exponential learning rates. Run the two MSE examples in order to see why four equal micro-batches need a factor of 1/4. Run eight tiny CPU updates and score four invented endings. |
 | Recipe | Follow the steps and checks for all four sections. |
 | Study notes | Review questions and preview the shapes in Section 4. |
 

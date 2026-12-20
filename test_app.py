@@ -63,7 +63,12 @@ for chart, passes, phase in zip(sum(charts, []), [1, 1, 1, 32, 4],
             assert len(svg.findall("path[@transform]")) == 6
             assert any("Q" in path.get("d") for path in svg.findall("path")), "missing return path"
 intro = next(m.value for m in at.markdown if "Karpathy's lecture" in m.value)
-assert all(s in intro for s in ("Sections 1–3", "第一至三節", "A100", "T4")), intro
+assert all(s in intro for s in ("Sections 1–3", "A100", "T4")), intro
+assert any("第一至三節" in c.value and "跟著影片" in c.value for c in at.caption)
+assert all(not re.search("[一-龯]", h.value) for h in [*at.header, *at.subheader])
+assert all(not re.search(r"^#{1,3} .*[一-龯]", m.value, re.M) for m in at.markdown)
+assert any(h.value == "05 · Gradient accumulation" for h in at.tabs[5].subheader)
+assert any(c.value == "梯度累積" for c in at.tabs[5].caption)
 assert any("Overfit one batch" in m.value and "Karpathy's checks, in one list" in m.value for m in at.markdown), "the Recipe tab is empty"
 # The paper's Table 2: counted with GPT-1's vocabulary, each size rounds to the printed number; the true count does not (control)
 paper = next(d.value for d in at.dataframe if "paper, Table 2" in d.value.columns)
@@ -99,7 +104,7 @@ assert "(B, T, C) → (B, T, 3C)" in set(boxes[1]["shape"]), "the Model tab's bo
 # Section 3 has one live proof per topic. The CPU example runs only on request.
 third = at.tabs[5]
 assert len(third.subheader) == 9 and "AdamW" in third.subheader[0].value and "HellaSwag" in third.subheader[-1].value
-assert all(any(f"&t={t}s" in c.value for c in third.caption) for t in [8095, 8239, 8466, 8519, 8781, 9249, 10012, 11421, 12190, 12503])
+assert all(any(f"&t={t}s" in c.value for c in third.caption) for t in [8095, 8239, 8466, 8519, 8781, 9249, 9602, 10012, 11421, 12190, 12503])
 assert set(boxes[5]["where"]) == {r["where"] for r in json.loads((here / "shapes.json").read_text())["rows"] if r["step"].startswith("s3-")}
 assert set(boxes[6]["where"]).isdisjoint(boxes[5]["where"])
 schedule = next(d.value for d in third.dataframe if "exponential" in d.value)
@@ -107,6 +112,26 @@ assert list(schedule.step) == [0, 714, 9894, 19073]
 assert math.isclose(schedule.cosine.iloc[2], .00033) and math.isclose(schedule.linear.iloc[2], .00033)
 assert math.isclose(schedule.exponential.iloc[2], math.sqrt(.0006 * .00006)) and schedule.constant.iloc[-1] == .0006
 assert any("β₁ = 0.9" in m.value and "β₂ = 0.95" in m.value and "weight_decay" in m.value for m in third.markdown)
+# The two printed code blocks should run in order in a clean Python interpreter.
+a = next(code.value for code in third.code if "grad_a = net.weight.grad.clone()" in code.value)
+b = next(code.value for code in third.code if "assert_close(grad_b, grad_a)" in code.value)
+toy = next(d.value for d in third.dataframe if "Max |Δgrad| vs A" in d.value.columns)
+assert toy["Backward calls"].tolist() == [1, 4, 4]
+assert toy["Max |Δgrad| vs A"].iloc[2] < 1e-12 < toy["Max |Δgrad| vs A"].iloc[1]
+for divisor, row in [(True, 2), (False, 1)]:
+    source = a + "\n" + (b if divisor else b.replace(" / K\n", "\n"))
+    assert (" / K\n" in source) == divisor
+    result = subprocess.run([sys.executable, "-c", source], text=True, capture_output=True)
+    if divisor:
+        assert result.returncode == 0, result.stderr
+    else:
+        assert result.returncode != 0 and "AssertionError" in result.stderr, result.stderr
+    values = [list(map(float, line.split())) for line in result.stdout.splitlines()]
+    assert len(values) == 2
+    for numbers, index in zip(values, [0, row]):
+        assert len(numbers) == 2
+        for value, col in zip(numbers, ["Logged loss", "Gradient norm"]):
+            assert math.isclose(value, toy[col].iloc[index], abs_tol=1e-12)
 micro = next(d.value for d in third.dataframe if "stage" in d.value and "steps" in d.value)
 assert micro["steps"].tolist() == [0] * 6 + [1, 1]
 assert micro["grad"].iloc[1:5].tolist() == [.5, 0., 1.5, 1.25]
@@ -118,7 +143,7 @@ assert not any("Not yet covered in the tabs" in m.value for m in at.tabs[7].mark
 notes = at.tabs[7]
 assert all(any(f"&t={t}s" in c.value for c in notes.caption) for t in (8936, 9014))
 assert any("0.006%" in m.value for m in notes.markdown)
-decay_table = next(m.value for m in notes.markdown if "After · 更新後" in m.value and "Gradient · 梯度" in m.value)
+decay_table = next(m.value for m in notes.markdown if "After · :small[更新後]" in m.value and "Gradient · :small[梯度]" in m.value)
 rows = [line.split("|")[1:-1] for line in decay_table.splitlines() if line.startswith("| ")][1:]
 assert [row[1].strip() for row in rows] == ["0", "0", "`None`"]
 assert [float(row[-1]) for row in rows] == [1 - .0006 * .1, 1., 1.]

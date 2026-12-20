@@ -45,7 +45,9 @@ st.set_page_config(page_title="Reproduce GPT-2 (124M)", layout="wide", initial_s
 
 def chapter(seconds, title):
     h, m, s = seconds // 3600, seconds // 60 % 60, seconds % 60
-    st.caption(f"▶ [{h}:{m:02d}:{s:02d}]({VIDEO}&t={seconds}s) {title}")
+    english, _, translation = title.partition(" · ")
+    link = f"▶ [{h}:{m:02d}:{s:02d}]({VIDEO}&t={seconds}s) {english}"
+    st.caption(f"{link}  ·  :small[{translation}]" if translation else link)
 
 
 @st.cache_resource
@@ -97,7 +99,7 @@ def weights():
 # ---------------------------------------------------------------------------------------------------- sidebar
 with st.sidebar:
     st.markdown("### Reproduce GPT-2 (124M)")
-    st.caption("Sections 1–3 · 0:00–3:43:05 · 第一至三節 · Section 4 results remain in Recipe.")
+    st.caption("Sections 1–3 · 0:00–3:43:05. Section 4 results appear in Recipe.  \n第一至三節。第四節結果見做法分頁。")
     if st.button("Load OpenAI's weights", key="load_btn", disabled=bool(st.session_state.get("load"))):
         st.session_state["load"] = True
     st.caption("Loaded ✓" if st.session_state.get("load") else "Not loaded")
@@ -110,8 +112,8 @@ with st.sidebar:
 
 st.title("Let's reproduce GPT-2 (124M)")
 st.markdown(f"In Sections 1–3 of [Karpathy's lecture]({VIDEO}), build GPT-2, sample text, speed up training and check each update. "
-            "Run the experiments here and compare your results with the recorded A100 and T4 timings.  \n"
-            "跟著影片第一至三節建出 GPT-2、取樣生成文字、加速訓練，並檢查每次更新。你可以在這裡執行實驗，和影片的 A100 及 Colab 的 T4 計時紀錄比較。")
+            "Run the experiments here and compare your results with the recorded A100 and T4 timings.")
+st.caption("跟著影片第一至三節建出 GPT-2、取樣生成文字、加速訓練，並檢查每次更新。你可以在這裡執行實驗，和影片的 A100 及 Colab 的 T4 計時紀錄比較。")
 VALLEY = {"h": [0.02, 4.0], "c": [3.0, 2.0], "w0": [-2.5, -1.0], "steps": 100}  # the study page's examples.json "optim" valley
 
 
@@ -163,7 +165,9 @@ SHAPES = json.loads((pathlib.Path(__file__).parent / "shapes.json").read_text())
 def shape_box(steps, label):
     """This tab's Shape box: every tensor shape its code makes or changes, measured on the real model by shapes.py."""
     rows = [r for r in SHAPES if r["step"] in steps]
-    st.markdown(f"**Shape · 形狀** · {label} · B rows · T positions · C 768 · nh 12 heads · hs 64 · V 50,257 · k 50")
+    english, _, translation = label.partition(" · ")
+    st.markdown(f"**Shape** · {english} · B rows · T positions · C 768 · nh 12 heads · hs 64 · V 50,257 · k 50")
+    st.caption(f"形狀 · {translation}")
     st.dataframe(pd.DataFrame({"where": [r["where"] for r in rows], "≈ time": [r["t"] for r in rows], "code": [r["code"] for r in rows],
                                "shape": [r["shape"] for r in rows], "why": [r["en"] for r in rows], "為甚麼": [r["zh"] for r in rows]}),
                  hide_index=True, height=min(420, 35 * (len(rows) + 1) + 3),
@@ -204,25 +208,26 @@ def loop_svg(labels, k, narrow):
         parts.append(f'<polygon points="{x-w},{y} {x},{y-h} {x+w},{y} {x},{y+h}" stroke="{teal}" '
                      f'fill="{teal}" fill-opacity=".09" stroke-width="2"/>')
         text(x, y-4, f"{k} passes?", 16, ink, 650)
-        text(x, y+16, f"已滿 {k} 輪？", 14)
+        text(x, y+16, f"已滿 {k} 輪？", 12)
         if narrow:
             arrow("M251 293H339Q358 293 358 274V138Q358 119 339 119H240", 180, 240, 119, teal)
-            text(300, 188, "No · 否", 14)
+            text(300, 188, 'No <tspan font-size="12" opacity=".8">否</tspan>', 14)
             text(300, 209, "Next batch", 14)
-            text(300, 229, "換下一批", 14)
-            text(188, 353, "Yes · 是", 14)
+            text(300, 229, "換下一批", 12)
+            text(188, 353, 'Yes <tspan font-size="12" opacity=".8">是</tspan>', 14)
         else:
             arrow("M714 222H741Q762 222 762 201V54Q762 34 742 34H379Q359 34 359 54V61", 90, 359, 61, teal)
-            text(558, 23, "No · Next micro-batch  /  否，換下一批", 15)
-            text(482, 188, "Yes · 是", 14)
+            text(558, 23, 'No · Next micro-batch  <tspan font-size="12" opacity=".8">否，換下一批</tspan>', 15)
+            text(482, 188, 'Yes <tspan font-size="12" opacity=".8">是</tspan>', 14)
     elif not narrow:
         parts.append(f'<ellipse cx="111" cy="169" rx="91" ry="28" fill="{amber}" fill-opacity=".1" stroke="{amber}"/>')
-        text(111, 174, "Next · 下一步", 16)
+        text(111, 174, 'Next <tspan font-size="12" opacity=".8">下一步</tspan>', 16)
     for i, ((x, y), (label, n, detail)) in enumerate(zip(centers, labels)):
         color = teal if n > 1 else amber if i == 4 else "#8293ac"
         parts.append(f'<rect x="{x-100}" y="{y-28}" width="200" height="56" rx="{28 if i in (0, 4) else 9}" '
                      f'fill="{color}" fill-opacity=".11" stroke="{color}" stroke-width="1.8"/>')
-        text(x, y-4, f"{label} × {n}", 15, ink, 650)
+        english, _, translation = label.partition(" · ")
+        text(x, y-4, f'{english} × {n} <tspan font-size="12" font-weight="400" opacity=".8">{translation}</tspan>', 16, ink, 650)
         text(x, y+17, detail, 14)
     layout = "narrow" if narrow else "wide"
     return (f'<svg class="{layout}" viewBox="0 0 {size}" width="100%" role="img" text-anchor="middle" '
@@ -236,10 +241,10 @@ def gradient_plot(runs):
     data = pd.DataFrame({"pass": range(1, len(total)+1), "gradient": total,
                          "added": [g-prev for g, prev in zip(total, [0.] + total)]})
     chart = alt.Chart(data).encode(
-        x=alt.X("pass:O", title="Backward pass · 反向輪次", axis=alt.Axis(labelAngle=0)),
+        x=alt.X("pass:O", title="Backward pass", axis=alt.Axis(labelAngle=0)),
         tooltip=["pass:O", "added:Q", "gradient:Q"])
     bars = chart.mark_bar(size=32, opacity=.5, color="#159f94").encode(
-        y=alt.Y("added:Q", title="Gradient · 梯度"))
+        y=alt.Y("added:Q", title="Gradient"))
     line = chart.mark_line(point=alt.OverlayMarkDef(filled=True, size=80, color="#e99436"), strokeWidth=3, color="#e99436").encode(y="gradient:Q")
     labels = chart.mark_text(dy=-16, fontSize=14, fontWeight=600, color="#d48322").encode(y="gradient:Q", text="gradient:Q")
     reference = alt.Chart(pd.DataFrame({"full": [runs["full"][1]["grad"]]})).mark_rule(
@@ -267,24 +272,27 @@ def training_loop(version):
                 '@container (max-width:620px){.training-loop svg.wide{display:none}.training-loop svg.narrow{display:block;max-width:385px}}</style>'
                 + loop_svg(labels, k, False) + loop_svg(labels, k, True) + '</div>', unsafe_allow_html=True)
     if repeats:
-        st.caption(f"Repeat forward and backward together {k} times per rank with B = 16 and T = 1,024. Use a fresh micro-batch each time. "
-                   f"每個程序做 {k} 輪前向與反向，每輪換一個小批次。"
-                   + (" DDP averages gradients on the last backward. 最後一次反向才跨程序平均梯度。" if version == "ddp" else ""))
+        st.markdown(f"Repeat forward and backward together {k} times per rank with B = 16 and T = 1,024. Use a fresh micro-batch each time."
+                    + (" DDP averages gradients on the last backward." if version == "ddp" else ""))
+        st.caption(f"每個程序做 {k} 輪前向與反向，每輪換一個小批次。"
+                   + ("最後一次反向才跨程序平均梯度。" if version == "ddp" else ""))
     elif version == "speed":
-        st.caption("FP16 example · An overflow skips the update. BF16 typically skips scaling. "
-                   "· 半精度範例遇到溢位時跳過更新。BF16 通常省去縮放。")
+        st.markdown("FP16 example · An overflow skips the update. BF16 typically skips scaling.")
+        st.caption("半精度範例遇到溢位時跳過更新。BF16 通常省去縮放。")
     elif version == "train":
-        st.caption("One batch per update. Reuse it to test memorization or fetch a fresh one. · 每步一批。重複同一批測試記憶能力，或逐步換批。")
+        st.markdown("One batch per update. Reuse it to test memorization or fetch a fresh one.")
+        st.caption("每步一批。重複同一批測試記憶能力，或逐步換批。")
     else:
-        st.caption("Before accumulation · Clip once and choose the current learning rate before AdamW. "
-                   "· 加入梯度累積前，每批裁剪一次，設定當步學習率後再更新。")
+        st.markdown("Before accumulation · Clip once and choose the current learning rate before AdamW.")
+        st.caption("加入梯度累積前，每批裁剪一次，設定當步學習率後再更新。")
 
 
 t_target, t_model, t_sample, t_train, t_speed, t_s3, t_recipe, t_notes = st.tabs(["1 · Target", "2 · Model", "3 · Sample", "4 · Train", "5 · Optimization", "6 · Train like GPT-3", "Recipe · 做法", "Study notes · 筆記"])
 
 # ---------------------------------------------------------------------------------------------------- 1 · Target
 with t_target:
-    st.subheader("What “124M” counts · 「124M」數的是甚麼")
+    st.subheader("What “124M” counts")
+    st.caption("「124M」數的是甚麼")
     chapter(0, "intro: Let’s reproduce GPT-2 (124M)")
     shape_box({"target-1", "target-2"}, "every reshape in this tab · 本頁的每個形狀")
     st.caption("**state_dict**: PyTorch's dictionary from each weight's name, such as `transformer.wte.weight`, to its tensor. "
@@ -311,8 +319,8 @@ with t_target:
                 "and 1542M, and Karpathy says that table is wrong. **Side note: OpenAI's correction.** The README of OpenAI's "
                 "[gpt-2 repository](https://github.com/openai/gpt-2) later says its original counts, in the blog posts and the paper, came "
                 "from an error; its download script names the checkpoints 124M, 355M, 774M and 1558M. OpenAI does not say what the error was. "
-                f"One guess fits all four (our arithmetic, not OpenAI's): count the same models with GPT-1's vocabulary of {GPT1_VOCAB:,} tokens. · "
-                "論文表 2 寫 117M、345M、762M、1542M，Karpathy 說表格錯了。OpenAI 的 gpt-2 程式庫後來註明原本的數目出自一個錯誤，"
+                f"One guess fits all four (our arithmetic, not OpenAI's): count the same models with GPT-1's vocabulary of {GPT1_VOCAB:,} tokens.")
+    st.caption("論文表 2 寫 117M、345M、762M、1542M，Karpathy 說表格錯了。OpenAI 的 gpt-2 程式庫後來註明原本的數目出自一個錯誤，"
                 "下載程式改稱 124M、355M、774M、1558M。OpenAI 沒說是甚麼錯誤；用 GPT-1 的詞彙表去數，四個都對得上（這是我們的算術，不是 OpenAI 的說法）。")
     rows = []
     for name in SIZES:
@@ -325,7 +333,8 @@ with t_target:
     st.markdown(f"**The second paper.** GPT-2's paper leaves out many training details, so Karpathy also reads the GPT-3 paper, "
                 f"[Language Models are Few-Shot Learners]({GPT3_PAPER}) (Brown et al., 2020). Its models keep GPT-2's architecture, apart from "
                 "some sparse attention layers, and its Table 2.1 (page 8) gives concrete settings. Section 3 borrows GPT-3 Small's batch of "
-                "0.5M tokens and learning rate 6e-4. · GPT-2 論文缺少很多訓練細節，所以 Karpathy 也參考 GPT-3 論文：架構與 GPT-2 相同"
+                "0.5M tokens and learning rate 6e-4.")
+    st.caption("GPT-2 論文缺少很多訓練細節，所以 Karpathy 也參考 GPT-3 論文：架構與 GPT-2 相同"
                 "（除了部分稀疏注意力層），表 2.1 給出具體設定；第三節借用 GPT-3 Small 的 0.5M token 批次和學習率 6e-4。")
     with torch.device("meta"):
         n3 = n_params(GPT(GPTConfig(block_size=GPT3_SMALL["n_ctx"])))
@@ -337,14 +346,16 @@ with t_target:
     st.caption(f"The only change is the longer position table: {GPT3_SMALL['n_ctx'] - 1024:,} more rows of 768. "
                "That is why GPT-2's 124M becomes GPT-3 Small's 125M. · 唯一的分別是位置表更長，所以 124M 變成 125M。")
 
-    st.subheader("The finish line: a validation loss to beat · 終點線：要打敗的驗證損失")
+    st.subheader("The finish line: a validation loss to beat")
+    st.caption("終點線：要打敗的驗證損失")
     chapter(0, "intro: Let’s reproduce GPT-2 (124M)")
     chapter(13385, "SECTION 4: results in the morning! GPT-2, GPT-3 repro")
     one_pass = FINISH["steps"] * FINISH["tokens_per_step"]
     st.markdown("About two minutes in, Karpathy shows the curve to expect: validation loss falling fast, then slowly. That plot's axis "
                 "runs from 2.8 to 3.6 and ends at 2.905; the curve enters at the top only because the axis is cut there. A loss compares "
                 "only on the same text, so the numbers that count are at the end of the video, all on the same validation text. "
-                f"Our finish line: below {FINISH['gpt2']}, OpenAI's GPT-2 124M on that text. · 終點線：在相同驗證文字上，損失低於 "
+                f"Our finish line: below {FINISH['gpt2']}, OpenAI's GPT-2 124M on that text.")
+    st.caption("終點線：在相同驗證文字上，損失低於 "
                 f"OpenAI GPT-2 124M 的 {FINISH['gpt2']}。")
     st.dataframe(pd.DataFrame([
         {"model": "untrained, every token equally likely: ln 50257", "validation loss": f"{math.log(50257):.2f}", "source": "computed here"},
@@ -373,7 +384,8 @@ with t_target:
         c[2].metric("four passes, 40B tokens", f"{4 * one_pass / tok_s / 86400:.1f} days")
         st.caption("Section 2's speed-ups (TF32, bfloat16, torch.compile, flash attention, 8 GPUs) are what turn days into hours.")
 
-    st.subheader("Positions: a learned table · 位置：學出來的表")
+    st.subheader("Positions: a learned table")
+    st.caption("位置：學出來的表")
     chapter(219, "exploring the GPT-2 (124M) OpenAI checkpoint")
     cols = st.multiselect("Columns of wpe (Karpathy plots 150, 200, 250)", list(range(768)), default=[150, 200, 250], key="wpe_cols")
     pos = torch.arange(1024, dtype=torch.float64)
@@ -397,7 +409,8 @@ with t_target:
 
 # ---------------------------------------------------------------------------------------------------- 2 · Model
 with t_model:
-    st.subheader("From the 2017 Transformer to GPT-2 · 由 2017 年的 Transformer 到 GPT-2")
+    st.subheader("From the 2017 Transformer to GPT-2")
+    st.caption("由 2017 年的 Transformer 到 GPT-2")
     chapter(827, "SECTION 1: implementing the GPT-2 nn.Module")
     shape_box({"model-1", "model-comm", "model-2", "model-3", "model-4", "model-5"}, "every reshape in this tab · 本頁的每個形狀")
     l, r = st.columns(2)
@@ -408,18 +421,19 @@ with t_model:
     r.caption("**GPT-2 (124M)**. The numbered badges are its changes, listed below. · 編號標記是它的改動，見下。")
     r.image(ARCH["gpt2"], width="stretch")
     st.markdown("""
-1. **Removed: the encoder.** The 2017 model translated: the encoder read the source sentence. GPT-2 only continues one text. · **刪去 encoder**：GPT-2 只接續一段文字。
-2. **Removed: cross-attention**, the decoder's attention over the encoder's output. Each GPT-2 block keeps two sublayers: masked self-attention and the MLP. · **刪去 cross-attention**：每個 block 只剩遮罩自注意力和 MLP。
-3. **Moved: the LayerNorm, not the Add.** 2017: `LayerNorm(x + Sublayer(x))`. GPT-2: `x + Sublayer(LayerNorm(x))`, with the norm at the input of each sublayer inside the block (`ln_1`, `ln_2`). The residual stream itself is never normalised. · **搬位置的是 LayerNorm，不是 Add**：正規化搬到 block 內每個子層的輸入處。
-4. **Added: `ln_f`**, one more LayerNorm after the last block, before the classifier. · **新增 `ln_f`**：最後一個 block 之後的 LayerNorm。
-5. **Changed: positions** are a learned table, `wpe`, not fixed sinusoids (the 2017 paper found learned ones nearly as good, Table 3, row E). · **位置**改為學出來的表 `wpe`。
-6. **Changed: the MLP** uses GELU instead of ReLU, and is 3,072 wide instead of 2,048. Sizes: 12 blocks × 768 channels × 12 heads, against the 2017 base model's 6 × 512 × 8. · **MLP** 用 GELU 代替 ReLU。
+1. **Removed: the encoder.** The 2017 model translated: the encoder read the source sentence. GPT-2 only continues one text.  :small[**刪去 encoder**：GPT-2 只接續一段文字。]
+2. **Removed: cross-attention**, the decoder's attention over the encoder's output. Each GPT-2 block keeps two sublayers: masked self-attention and the MLP.  :small[**刪去 cross-attention**：每個 block 只剩遮罩自注意力和 MLP。]
+3. **Moved: the LayerNorm, not the Add.** 2017: `LayerNorm(x + Sublayer(x))`. GPT-2: `x + Sublayer(LayerNorm(x))`, with the norm at the input of each sublayer inside the block (`ln_1`, `ln_2`). The residual stream itself is never normalised.  :small[**搬位置的是 LayerNorm，不是 Add**：正規化搬到 block 內每個子層的輸入處。]
+4. **Added: `ln_f`**, one more LayerNorm after the last block, before the classifier.  :small[**新增 `ln_f`**：最後一個 block 之後的 LayerNorm。]
+5. **Changed: positions** are a learned table, `wpe`, not fixed sinusoids (the 2017 paper found learned ones nearly as good, Table 3, row E).  :small[**位置**改為學出來的表 `wpe`。]
+6. **Changed: the MLP** uses GELU instead of ReLU, and is 3,072 wide instead of 2,048. Sizes: 12 blocks × 768 channels × 12 heads, against the 2017 base model's 6 × 512 × 8.  :small[**MLP** 用 GELU 代替 ReLU。]
 
-**Unchanged:** masked self-attention, the feed-forward network in every block, the residual Add, and the classifier sharing its weights with the token table (2017, section 3.4). · **不變**：遮罩自注意力、前饋網絡、殘差 Add、分類器與 token 表共用權重。
+**Unchanged:** masked self-attention, the feed-forward network in every block, the residual Add, and the classifier sharing its weights with the token table (2017, section 3.4).  :small[**不變**：遮罩自注意力、前饋網絡、殘差 Add、分類器與 token 表共用權重。]
 """)
     st.markdown("**The class mirrors the right-hand diagram.** `self.transformer` is an `nn.ModuleDict` (parts reached by name); `h` is an "
                 "`nn.ModuleList` (blocks reached by number, so the weights are named `transformer.h.0.…` to `transformer.h.11.…`). "
-                "Hugging Face's names exactly, which is what lets OpenAI's weights load by name. · 類別由下而上對應右圖；名字與 Hugging Face 完全相同，才能按名字載入權重。")
+                "Hugging Face's names exactly, which is what lets OpenAI's weights load by name.")
+    st.caption("類別由下而上對應右圖；名字與 Hugging Face 完全相同，才能按名字載入權重。")
     st.code("""class GPT(nn.Module):
     def __init__(self, config):
         super().__init__()
@@ -448,14 +462,15 @@ class Block(nn.Module):
     st.caption("Our module's tensors for each box (blocks 1 to 11 repeat block 0). The attention's `attn.bias` is a mask buffer, not a weight, "
                "so it is left out. · 每個方框對應的張量（block 1 至 11 與 block 0 相同）。")
 
-    st.subheader("LayerNorm first: a clean path for the gradient · LayerNorm 放前面：讓梯度有一條乾淨的路")
+    st.subheader("LayerNorm first: a clean path for the gradient")
+    st.caption("LayerNorm 放前面：讓梯度有一條乾淨的路")
     st.markdown("""
 - **An addition copies the gradient.** From micrograd: `a + b` has local derivative 1 for both inputs, so `+` hands the incoming
   gradient to each input unchanged. For `y = x + f(x)`: gradient at `x` = gradient at `y` (straight through) + gradient at `y` × `f′(x)` (through the branch).
 - **GPT-2: additions only.** From `wte + wpe` up to `ln_f` the stream is `x → x + attn(ln_1(x)) → x + mlp(ln_2(x))`, twelve times, so the gradient at
   the top is copied straight down to the embeddings; the blocks add their own terms on the side.
 - **2017: a LayerNorm in the way.** `x = LN(x + f(x))` puts 24 LayerNorms on the stream for 12 layers. Each one rescales the gradient and turns it.
-- 加法會原樣複製梯度；GPT-2 的殘差流只有加法，所以頂部的梯度直接複製到 embedding，各 block 在旁邊加上自己的一項；2017 年的次序在路上放了 24 個 LayerNorm，每個都會縮放並轉動梯度。
+- :small[加法會原樣複製梯度；GPT-2 的殘差流只有加法，所以頂部的梯度直接複製到 embedding，各 block 在旁邊加上自己的一項；2017 年的次序在路上放了 24 個 LayerNorm，每個都會縮放並轉動梯度。]
 """)
     st.code("x = x + self.attn(self.ln_1(x))   # GPT-2: the stream x is only ever added to\n"
             "x = x + self.mlp(self.ln_2(x))\n"
@@ -487,12 +502,13 @@ class Block(nn.Module):
                    "the 2017 one is turned at every LayerNorm and rescaled at the embeddings. With the branches on, GPT-2's blocks add a lot at "
                    "initialisation, because each branch's LayerNorm divides by the small starting stream (std about 0.03). · 由上往下讀。")
 
-    st.subheader("Communicate, then think: attention is the reduce, the MLP is the map · 先溝通、再思考")
+    st.subheader("Communicate, then think: attention is the reduce, the MLP is the map")
+    st.caption("先溝通、再思考")
     st.markdown("""
 - **Attention: the tokens communicate.** Position `i`'s output is a weighted sum of value vectors from positions 0…`i`, weights from the data:
-  an aggregation, a pooling, a reduce. Information crosses between positions here, and only here. · 注意力：token 互相溝通（reduce）。
-- **MLP: each token thinks alone.** The same 768 → 3,072 → 768 function on every position separately: a map. · MLP：每個 token 獨自思考（map）。
-- **Twelve rounds.** Each block communicates, then thinks, and adds the result to the residual stream. · 每個 block 先溝通、再思考，再加回殘差流。
+  an aggregation, a pooling, a reduce. Information crosses between positions here, and only here.  :small[注意力：token 互相溝通（reduce）。]
+- **MLP: each token thinks alone.** The same 768 → 3,072 → 768 function on every position separately: a map.  :small[MLP：每個 token 獨自思考（map）。]
+- **Twelve rounds.** Each block communicates, then thinks, and adds the result to the residual stream.  :small[每個 block 先溝通、再思考，再加回殘差流。]
 """)
 
     @st.cache_data(show_spinner=False)
@@ -544,7 +560,8 @@ class Block(nn.Module):
     st.caption(f"Largest gap between the tanh form and the exact one: {d.max():.6f} at x = ±{abs(grid[d.argmax()]):.2f}. "
                f"Slope at x = −1: ReLU 0, GELU {x1.grad.item():.3f}, so a gradient still flows.")
 
-    st.subheader("All heads in one module · 所有頭放在一個模組")
+    st.subheader("All heads in one module")
+    st.caption("所有頭放在一個模組")
     c = st.columns(4)
     B = c[0].number_input("B", 1, 16, 5, key="att_B")
     T = c[1].number_input("T", 1, 256, 8, key="att_T")
@@ -569,7 +586,7 @@ class Block(nn.Module):
         st.dataframe(pd.DataFrame([dict(line=n, shape=tuple(s), numbers=math.prod(s)) for n, s in shapes]), hide_index=True)
         st.caption(f"Batched heads against one head at a time, same weights: largest difference {(y - y2).abs().max():.1e}.")
 
-    st.markdown("""**What changed from Build GPT** (24:54: the separate modules are folded into one; careful transposes and splits make it efficient; the algorithm is the same) · 與 Build GPT 相比改了甚麼
+    st.markdown("""**What changed from Build GPT** (24:54: the separate modules are folded into one; careful transposes and splits make it efficient; the algorithm is the same) · :small[與 Build GPT 相比改了甚麼]
 
 | part | Build GPT: `Head` + `MultiHeadAttention` | GPT-2: `CausalSelfAttention` |
 |---|---|---|
@@ -631,7 +648,8 @@ class MultiHeadAttention(nn.Module):
                    "It matters most when each call is small (a short context, or a GPU waiting on launches). In Section 2 this (B, 12, T, 64) layout "
                    "lets four lines become one fused call, F.scaled_dot_product_attention (flash attention). · 同一組權重比較；省下的是計算以外的工作。")
 
-    st.subheader("Load OpenAI's weights by name · 按名字載入")
+    st.subheader("Load OpenAI's weights by name")
+    st.caption("按名字載入")
     chapter(1688, "loading the huggingface/GPT-2 parameters")
     GPT2Config, GPT2LMHeadModel = hf_gpt2()
     with torch.device("meta"):
@@ -654,7 +672,8 @@ class MultiHeadAttention(nn.Module):
 
 # ---------------------------------------------------------------------------------------------------- 3 · Sample
 with t_sample:
-    st.subheader("Top-k sampling · 前 k 取樣")
+    st.subheader("Top-k sampling")
+    st.caption("前 k 取樣")
     chapter(2011, "sampling init, prefix tokens, tokenization")
     shape_box({"model-6"}, "every reshape in this tab · 本頁的每個形狀")
     prompt = st.text_input("Prompt", "Hello, I'm a language model,", key="prompt_s")
@@ -707,7 +726,7 @@ ADDED = [  # section, step, kind, change, evidence
 
 
 def added_so_far(section):
-    st.markdown(f"**What we have added so far, Sections 1{' and 2' if section == 2 else ''} · 到目前為止加了甚麼**")
+    st.markdown(f"**What we have added so far, Sections 1{' and 2' if section == 2 else ''}** · :small[到目前為止加了甚麼]")
     st.dataframe(pd.DataFrame([dict(section=s, step=n, kind=k, what_it_does=w, where_to_see_it=e) for s, n, k, w, e in ADDED if s <= section]),
                  hide_index=True, width="stretch", key=f"added_{section}")
     st.caption("kind: setup = what training needs before anything else; check = catches a mistake before it costs time; better = the model learns better; faster = the same result in less time. "
@@ -718,7 +737,8 @@ def added_so_far(section):
 # ---------------------------------------------------------------------------------------------------- 4 · Train
 with t_train:
     training_loop("train")
-    st.subheader("Batches: x and y from B·T + 1 tokens · 批次")
+    st.subheader("Batches: x and y from B·T + 1 tokens")
+    st.caption("批次與輸入、目標的配對")
     chapter(2750, "let’s train: data batches (B,T) → logits (B,T,C)")
     shape_box({"train-1", "train-2", "train-3", "train-optim", "train-4", "train-5", "train-7"}, "every reshape in this tab · 本頁的每個形狀")
     if not st.session_state.get("shakes"):
@@ -744,7 +764,8 @@ with t_train:
         r.caption("y = buf[1:].view(B, T): each target is the next token")
         r.dataframe(pd.DataFrame(buf[1:].view(B, T).tolist()), hide_index=True)
 
-        st.subheader("The loss at the start, then the first training steps · 起始損失與頭幾步")
+        st.subheader("The loss at the start, then the first training steps")
+        st.caption("起始損失與頭幾步")
         chapter(3173, "cross entropy loss")
         st.caption("B and T above control the preview only. Both training runs start from the same random weights with B = 4, T = 32. "
                    "· 上方的 B、T 只控制預覽。兩次訓練都從相同的隨機權重開始，固定用 B = 4、T = 32。")
@@ -787,7 +808,8 @@ with t_train:
         chapter(3720, "data loader lite")
         st.caption(f"One epoch with B = 4, T = 32: ⌊{len(tokens):,} / 128⌋ = {len(tokens) // 128:,} batches.")
 
-    st.subheader("Inside optimizer.step(): SGD, Adam and AdamW · 拆開 optimizer.step()")
+    st.subheader("Inside optimizer.step(): SGD, Adam and AdamW")
+    st.caption("拆開 optimizer.step()")
     chapter(3402, "optimization loop: overfit a single batch")
     st.caption("Around 57:04 Karpathy swaps SGD for AdamW and treats it as a black box. Here torch.optim's own SGD, Adam and AdamW run 100 steps on a "
                "two-weight valley, L = ½(0.02·(w1 − 3)² + 4·(w2 − 2)²): flat in w1, 200 times steeper in w2, starting at (−2.5, −1). "
@@ -818,7 +840,8 @@ with t_train:
                f"2 × {n_params(random_display_model()):,} × 4 bytes ≈ 1 GB in float32. Gray ×: the minimum (3, 2); with wd, the other gray mark is where L + ½·wd·|w|² is lowest, "
                "where SGD and Adam head. 灰色標記：最低點，以及（有 wd 時）SGD 和 Adam 走向的 L2 最低點。")
 
-    st.subheader("wte and lm_head: one tensor · 權重共用")
+    st.subheader("wte and lm_head: one tensor")
+    st.caption("權重共用")
     chapter(3974, "parameter sharing wte and lm_head")
     rm = random_display_model()
     untied = n_params(rm) + rm.lm_head.weight.numel()
@@ -830,7 +853,8 @@ with t_train:
         sd = w[0].state_dict()
         st.caption(f"OpenAI's checkpoint: wte equals lm_head element for element = {torch.equal(sd['transformer.wte.weight'], sd['lm_head.weight'])}.")
 
-    st.subheader("Initialisation: std 0.02, and 1/√(2·n_layer) on the residual layers · 初始化")
+    st.subheader("Initialisation: std 0.02, and 1/√(2·n_layer) on the residual layers")
+    st.caption("初始化")
     chapter(4427, "model initialization: std 0.02, residual init")
     h0 = rm.transformer.h[0]
     st.dataframe(pd.DataFrame([dict(tensor=n, measured_std=f"{t.std():.5f}", intended=f"{s:.5f}") for n, t, s in [
@@ -946,7 +970,8 @@ def compiled_gelu():
 
 
 with t_speed:
-    st.subheader("Section 2 · Optimization: the same model and the same loss, about 11× faster · 第二節：優化，同一模型、同一損失，快約 11 倍")
+    st.subheader("Section 2 · Optimization: the same model and the same loss, about 11× faster")
+    st.caption("第二節 · 優化，同一模型、同一損失，快約 11 倍")
     chapter(4938, "SECTION 2: Let’s make it fast. GPUs, mixed precision, 1000ms")
     training_loop("speed")
     shape_box({"speed-2", "speed-5", "speed-6"}, "every reshape in Section 2 · 第二節的每個形狀")
@@ -954,7 +979,7 @@ with t_speed:
 **The ladder.** Each rung keeps every change before it. None changes what the model computes, only how the GPU computes it: the loss stays about the
 same while one training step gets faster. The times are the video's, on one A100 (B = 16, T = 1,024). Colab's `colab/section2.ipynb` runs the same
 ladder on a real NVIDIA GPU; the buttons below measure the mechanism behind each rung on this machine.
-**階梯**：每一級保留之前的所有改動。沒有一級改變模型算的東西，只改變 GPU 怎樣算：損失幾乎不變，每步變快。時間取自影片（一張 A100）。
+:small[**階梯**：每一級保留之前的所有改動。沒有一級改變模型算的東西，只改變 GPU 怎樣算：損失幾乎不變，每步變快。時間取自影片（一張 A100）。]
 
 | rung | change in the code | what it removes | ms per step |
 |---|---|---|---|
@@ -968,8 +993,8 @@ ladder on a real NVIDIA GPU; the buttons below measure the mechanism behind each
 "Manual → fused": rung 0 runs every operation as its own kernel: attention's four lines, and around the model's single `nn.GELU` call the residual
 adds, the LayerNorms, the loss and all their backward steps. Rung 3 hands those chains to a compiler, which fuses them; rung 4 replaces attention's four
 lines with one library call. The GELU written out step by step in rung 3 is the example that shows what fusion saves; the model itself calls one GELU.
-「手寫 → 融合」：第 0 級每個運算各自一個 kernel：注意力的四行，以及模型那一個 nn.GELU 呼叫前後的殘差加法、LayerNorm、損失和它們所有的反向步驟。
-第 3 級把這些運算鏈交給編譯器融合；第 4 級用一個函式庫呼叫取代注意力的四行。第 3 級逐步寫出的 GELU 是說明融合省了甚麼的例子；模型本身只呼叫一個 GELU。
+:small[「手寫 → 融合」：第 0 級每個運算各自一個 kernel：注意力的四行，以及模型那一個 nn.GELU 呼叫前後的殘差加法、LayerNorm、損失和它們所有的反向步驟。]
+:small[第 3 級把這些運算鏈交給編譯器融合；第 4 級用一個函式庫呼叫取代注意力的四行。第 3 級逐步寫出的 GELU 是說明融合省了甚麼的例子；模型本身只呼叫一個 GELU。]
 """)
 
     # the ladder as colab/section2.ipynb printed it on Colab's free T4, 2026-12-15: rung, ms per step (median of the steps not compiling),
@@ -978,7 +1003,7 @@ lines with one library call. The GELU written out step by step in rung 3 is the 
           ("3 · + torch.compile", 308, 13313, 10.929, 7.353, 6.9), ("4 · + flash attention", 261, 15684, 10.929, 7.353, 4.5), ("5 · + vocab 50,304", 244, 16803, 10.929, 7.389, 4.4)]
     assert all(abs(4 * 1024 / ms * 1000 - tok) / tok < 0.003 for _, ms, tok, *_ in T4), "a T4 row's ms and tokens per second disagree (B = 4, T = 1,024)"
     x = lambda i: f"{T4[i - 1][1] / T4[i][1]:.2f}"  # noqa: E731  a rung's time against the rung before
-    st.markdown("**The same ladder on a real GPU: Colab's free T4 · 同一條階梯在真正的 GPU 上：Colab 免費的 T4**")
+    st.markdown("**The same ladder on a real GPU: Colab's free T4** · :small[同一條階梯在真正的 GPU 上：Colab 免費的 T4]")
     st.dataframe(pd.DataFrame([dict(rung=r, ms_per_step=f"{ms:,}", against_rung_before="—" if i == 0 else f"× {x(i)}", tokens_per_s=f"{tok:,}",
                                     loss=f"{l0:.3f} → {l11:.3f}", peak_GB=gb) for i, (r, ms, tok, l0, l11, gb) in enumerate(T4)]), hide_index=True)
     st.markdown(f"""
@@ -1001,12 +1026,13 @@ All six rungs: {T4[0][1]:,} → {T4[-1][1]} ms, {T4[0][1] / T4[-1][1]:.1f}× fas
   50 steps under autocast took the loss from 10.9285 to 6.0587 at 463 to 478 ms a step. Rung 3's GELU by hand compiled on the T4 to one Triton kernel,
   `triton_poi_fused_add_mul_pow_tanh_0`: one load, one store, every operation in between in registers.
 
-T4 上六級合共快 {T4[0][1] / T4[-1][1]:.1f} 倍（影片的 A100：10.8 倍）。T4 沒有 TF32 和 bfloat16，所以最大的一跳在第 2 級（float16 autocast，要配梯度縮放器）；
-compile 和 flash attention 也把記憶體峰值由 {T4[2][5]} 降到 {T4[4][5]} GB；第 0 到 4 級的最後損失相同，第 5 級因為嵌入表變大、隨機起點不同而略有分別。
+:small[T4 上六級合共快 {T4[0][1] / T4[-1][1]:.1f} 倍（影片的 A100：10.8 倍）。T4 沒有 TF32 和 bfloat16，所以最大的一跳在第 2 級（float16 autocast，要配梯度縮放器）；]
+:small[compile 和 flash attention 也把記憶體峰值由 {T4[2][5]} 降到 {T4[4][5]} GB；第 0 到 4 級的最後損失相同，第 5 級因為嵌入表變大、隨機起點不同而略有分別。]
 """)
 
     # ---- rung 0
-    st.markdown("### Rung 0 · Measure first: float32, and honest timing · 先量度：float32 與誠實的計時")
+    st.markdown("### Rung 0 · Measure first: float32, and honest timing")
+    st.caption("先量度：float32 與誠實的計時")
     st.code('''# Rung 0 (1:22:18): float32 everywhere, attention as four separate operations. Time one training step.
 model = GPT(GPTConfig()).to("cuda")
 optimizer = torch.optim.AdamW(model.parameters(), lr=3e-4)
@@ -1025,7 +1051,7 @@ for step in range(50):
     st.caption("The A100 times are the video's (one GPU, B = 16, T = 1,024). A Mac has no Tensor Cores, so TF32 is emulated, and with PyTorch 2.1.2 autocast and "
                "torch.compile do not run on mps. A100 的時間取自影片；Mac 沒有 Tensor Core。")
 
-    st.markdown("**NVIDIA A100 against Apple M2 Max: the official figures · 官方規格對比**")
+    st.markdown("**NVIDIA A100 against Apple M2 Max: the official figures** · :small[官方規格對比]")
     st.dataframe(pd.DataFrame([
         dict(item="matrix units", nvidia_a100_80gb_sxm="Tensor Cores (TF32, bfloat16, float16)", apple_m2_max="none in the M2's GPU (the M5, Oct 2025, adds a Neural Accelerator per GPU core)"),
         dict(item="float64 (FP64)", nvidia_a100_80gb_sxm="9.7 TFLOPS (19.5 on FP64 Tensor Cores)", apple_m2_max="not on the GPU: Metal has no 64-bit float (the CPU can)"),
@@ -1058,7 +1084,7 @@ for step in range(50):
         st.caption(f"{d}: a 2,048 × 2,048 matmul returned after {1000 * (t1 - t0):.2f} ms and finished after {1000 * (t2 - t0):.2f} ms. "
                    "On a GPU the first number is only the queueing; time with a synchronise.")
 
-    st.markdown("**Watch every step: loss, dt, tokens/s · 每一步的檢查** (study note 26)")
+    st.markdown("**Watch every step: loss, dt, tokens/s** · :small[每一步的檢查] (study note 26)")
     st.caption("steplog.py writes one line per step and checks it: init (step 0's loss far from ln 50,257 = 10.82), nonfinite (NaN or inf: the run stops), "
                "warmup (the first step, left out of the median) and slow (more than 2 × the median of the earlier steps). "
                "每步一行，並檢查起始損失、NaN、熱身步和慢步。")
@@ -1096,7 +1122,7 @@ for step in range(max_steps):
     st.code('''# Rung 1: one line, once, before training. Every float32 matmul may now use the Tensor Cores: inside the multiply the inputs
 # keep 10 of their 23 mantissa bits (TF32); the inputs, the outputs and the sums stay float32. Needs an NVIDIA Ampere GPU or newer.
 torch.set_float32_matmul_precision("high")      # "highest" = full float32 (the default); "high" = TF32 allowed''', language="python")
-    st.markdown("**A number in four formats · 一個數的四種格式**")
+    st.markdown("**A number in four formats** · :small[一個數的四種格式]")
     xv = st.number_input("a number", value=0.1, format="%.10g", key="fmt_x")
     x32 = torch.tensor([xv], dtype=torch.float32)
     st.dataframe(pd.DataFrame([dict(format=n, value_kept=f"{v:.10g}", exponent_bits=e, mantissa_bits=m, gap_after_1=f"{g:.3g}", largest=f"{mx:.3g}") for n, v, e, m, g, mx in [
@@ -1124,7 +1150,7 @@ for step in range(max_steps):
     scaler.step(optimizer)                       # 7. skips the step if a gradient overflowed
     scaler.update()''', language="python")
     st.caption("This is the study page's code, run there on an M2 Max with PyTorch 2.11 in four setups. `torch.amp.GradScaler` needs a newer PyTorch than 2.1.2, which has only `torch.cuda.amp.GradScaler`.")
-    st.markdown("**Autocast, operation by operation · autocast 逐個運算看** (study note 25)")
+    st.markdown("**Autocast, operation by operation** · :small[autocast 逐個運算看] (study note 25)")
     st.caption("Karpathy says he does not know exactly which operations autocast keeps in float32. This traces our model's forward pass and loss and shows "
                "the precision each operation ran in. The CPU's and the Apple GPU's answers differ; see study note 25. "
                "追蹤模型前向傳播和損失裡每個運算實際用的精度。")
@@ -1133,7 +1159,8 @@ for step in range(max_steps):
         st.dataframe(pd.DataFrame(autocast_trace(d, getattr(torch, ac_dt))), hide_index=True, key="ac_table")
 
     # ---- rung 3
-    st.markdown("### Rung 3 · torch.compile, and where the time really goes: the GPU's memory · torch.compile 與 GPU 的記憶體")
+    st.markdown("### Rung 3 · torch.compile, and where the time really goes: the GPU's memory")
+    st.caption("torch.compile 與 GPU 的記憶體")
     chapter(6495, "torch.compile, Python overhead, kernel fusion, 130ms")
     st.markdown("""
 **The memory ladder of a GPU.** A GPU computes in its streaming multiprocessors. Each has a small amount of very fast
@@ -1141,20 +1168,20 @@ memory on the chip: registers, and SRAM (shared memory / L1) that its threads sh
 GPU's main memory (80 GB on the A100 80GB, read at 2,039 GB/s; table above). HBM is large and fast by any other standard, but the arithmetic
 units are faster still: at 312 TFLOPS of bfloat16 and 2,039 GB/s, a kernel must do about 153 operations for every byte it brings from HBM
 (about 306 for each 2-byte bfloat16 number), or the arithmetic units wait.
-GPU 的記憶體階梯：運算在 streaming multiprocessor 進行，每個有晶片上很快但很小的暫存器和 SRAM；外面是較大的 L2，再外面是 HBM（A100 80GB：80 GB、每秒 2,039 GB）。
-算術單元比 HBM 快得多：每從 HBM 取一個 byte，要做約 153 次運算（一個 2 byte 的 bfloat16 數約 306 次），算術單元才不會閒着。
+:small[GPU 的記憶體階梯：運算在 streaming multiprocessor 進行，每個有晶片上很快但很小的暫存器和 SRAM；外面是較大的 L2，再外面是 HBM（A100 80GB：80 GB、每秒 2,039 GB）。]
+:small[算術單元比 HBM 快得多：每從 HBM 取一個 byte，要做約 153 次運算（一個 2 byte 的 bfloat16 數約 306 次），算術單元才不會閒着。]
 
 **Two kinds of operations.** A matmul reuses every number it loads many times (once for every output column it contributes to), so it can keep the
 arithmetic units busy: *compute-bound*. GELU, adding, scaling and masking use each number once or twice: *memory-bound*, their time is the time
 to move the numbers. In eager PyTorch every operation is a separate kernel: it reads its inputs from HBM and writes its result back to HBM,
 and Python decides, one operation at a time, which kernel to launch next.
-兩種運算：矩陣乘法每個數重用很多次，受算力限制；GELU、加法、縮放、遮罩每個數只用一兩次，受記憶體限制，時間花在搬數。eager PyTorch 每個運算是一個 kernel，各自從 HBM 讀、寫回 HBM。
+:small[兩種運算：矩陣乘法每個數重用很多次，受算力限制；GELU、加法、縮放、遮罩每個數只用一兩次，受記憶體限制，時間花在搬數。eager PyTorch 每個運算是一個 kernel，各自從 HBM 讀、寫回 HBM。]
 
 **What `torch.compile` does.** TorchDynamo reads the Python of `forward` once and records the whole graph of operations; TorchInductor then
 writes new kernels (Triton on an NVIDIA GPU, C++ on a CPU) in which chains of memory-bound operations are *fused*: each number is loaded once,
 every step is done in registers, and only the result is stored. Python still launches the kernels, but once per fused kernel instead of once per
 operation. The first step pays for compiling.
-torch.compile：TorchDynamo 把 forward 的整個運算圖記錄下來；TorchInductor 再寫出新的 kernel，把一串受記憶體限制的運算融合：每個數只載入一次，在暫存器裡做完，只寫回結果。
+:small[torch.compile：TorchDynamo 把 forward 的整個運算圖記錄下來；TorchInductor 再寫出新的 kernel，把一串受記憶體限制的運算融合：每個數只載入一次，在暫存器裡做完，只寫回結果。]
 """)
     st.code('''# Rung 3: one line after building the model. The first steps compile (slow); the later ones run fused kernels.
 model = GPT(GPTConfig()).to(device)
@@ -1186,8 +1213,8 @@ overflow: no output is final until the whole row has been seen. FlashAttention c
 along the row in blocks, keeping a running maximum `m` and a running sum `l`; when a block brings a larger maximum, everything summed so far is
 multiplied by `exp(m_old − m_new)`. The answer is exact, not an approximation. Forward, it does about the same arithmetic as the four lines (less
 with the causal skip) and moves far fewer bytes; the extra arithmetic is in the backward pass, which recomputes the blocks instead of storing the T × T matrix.
-為甚麼編譯器自己融合不了注意力：softmax 要整行的最大值和總和，輸出才確定。FlashAttention 用 online softmax 一次走完：逐塊前進，保留目前的最大值 m 和總和 l；新塊帶來更大的最大值時，
-之前的總和乘以 exp(m_old − m_new)。結果是精確的。前向的算術量與四行差不多（因果跳過的塊更少），但搬的數據少很多；多出的算術在反向：它重算各塊，而不是儲存 T × T 矩陣。
+:small[為甚麼編譯器自己融合不了注意力：softmax 要整行的最大值和總和，輸出才確定。FlashAttention 用 online softmax 一次走完：逐塊前進，保留目前的最大值 m 和總和 l；新塊帶來更大的最大值時，]
+:small[之前的總和乘以 exp(m_old − m_new)。結果是精確的。前向的算術量與四行差不多（因果跳過的塊更少），但搬的數據少很多；多出的算術在反向：它重算各塊，而不是儲存 T × T 矩陣。]
 
 **FlashAttention 1 (2022) and 2 (2023), written out.** `flash_attention.py` writes both algorithms as plain PyTorch loops, from the papers' Algorithm 1,
 with a counter of every number moved to or from "HBM" (each tensor outside the loops). The differences:
@@ -1201,7 +1228,7 @@ with a counter of every number moved to or from "HBM" (each tensor outside the l
 | on a GPU | parallel over batch and heads | also over Q blocks, so long sequences fill the chip |
 
 FlashAttention 2 also splits the work inside a block differently between warps (Q split instead of K), which plain PyTorch cannot show.
-The backward pass recomputes the attention block by block from Q, K, V and L instead of storing it. 兩版的分別見上表；FlashAttention 2 也改變了 warp 之間的分工，純 PyTorch 表達不到。
+The backward pass recomputes the attention block by block from Q, K, V and L instead of storing it. :small[兩版的分別見上表；FlashAttention 2 也改變了 warp 之間的分工，純 PyTorch 表達不到。]
 """)
     st.code(inspect.getsource(fa.flash1), language="python")
     st.code(inspect.getsource(fa.flash2), language="python")
@@ -1233,7 +1260,8 @@ The backward pass recomputes the attention block by block from Q, K, V and L ins
                    f"F.scaled_dot_product_attention {median_ms(lambda: F.scaled_dot_product_attention(q, k, v, is_causal=True), d):.1f} ms; largest difference {same:.1e}.")
 
     # ---- rung 5
-    st.markdown("### Rung 5 · Nice numbers: multiples of a power of 2 · 好數字：2 的次方的倍數")
+    st.markdown("### Rung 5 · Nice numbers: multiples of a power of 2")
+    st.caption("好數字：2 的次方的倍數")
     chapter(7614, "nice/ugly numbers. vocab size 50257 → 50304, 93ms")
     st.code('''# Rung 5: pad the vocabulary up to a multiple of 128 = 2^7. GPU kernels work in tiles of 32, 64 or 128 numbers; 50,257 = 29 x 1733
 # has no factor of 2, so the last tile of the classifier's matmul is ragged and needs a slow extra pass.
@@ -1248,37 +1276,39 @@ model = GPT(GPTConfig(vocab_size=50304))   # 50,304 = 2^7 x 3 x 131. The 47 extr
                    "50,304 = 2⁷ × 3 × 131; the gain in the video comes from the A100's kernels.")
 
     added_so_far(2)
-    st.markdown("Next → **6 · Train like GPT-3** · 下一頁從 AdamW 的超參數開始。")
+    st.markdown("Next → **6 · Train like GPT-3**  \n:small[下一頁從 AdamW 的超參數開始。]")
 
 
 # ---------------------------------------------------------------------------------------------------- 6 · Section 3
 with t_s3:
-    st.header("Section 3 · Train like GPT-3 · 第三節 · 設計訓練迴圈")
+    st.header("Section 3 · Train like GPT-3")
+    st.caption("第三節 · 設計訓練迴圈")
     training_loop("settings")
     st.markdown("**Inside one update** · AdamW settings, clipping, learning rate and parameter groups  \n"
                 "**Scale up** · accumulation → distributed data parallel → shards  \n"
-                "**Check the result** · validation → HellaSwag scoring  \n"
-                "先看一次更新，再把小批次合成大批次，最後用保留的例子檢查學習效果。")
+                "**Check the result** · validation → HellaSwag scoring")
+    st.caption("先看一次更新，再把小批次合成大批次，最後用保留的例子檢查學習效果。")
     st.caption("Lecture settings and local CPU experiments are labelled separately. · 影片設定與本機 CPU 實驗分開標示。")
     shape_box({r["step"] for r in SHAPES if r["step"].startswith("s3-")}, "Section 3 · 第三節")
 
-    st.subheader("01 · AdamW hyperparameters · 超參數")
+    st.subheader("01 · AdamW hyperparameters")
+    st.caption("AdamW 超參數")
     chapter(8095, "AdamW and gradient clipping · 優化器與裁剪")
     st.markdown("Starting from the first training loop, change the optimizer before changing the model. "
                 "β₁ = 0.9 smooths signed gradients. β₂ = 0.95 smooths their squares. After bias correction, divide the first estimate "
-                "by the square root of the second plus ε = 1e−8. The small ε keeps a zero denominator safe.  \n"
-                "沿用第一節的模型。β₁ 保留梯度方向的歷史，β₂ 保留梯度平方的歷史。修正初期偏差後，以前者除以後者的平方根加 ε，避免除以零。")
+                "by the square root of the second plus ε = 1e−8. The small ε keeps a zero denominator safe.")
+    st.caption("沿用第一節的模型。β₁ 保留梯度方向的歷史，β₂ 保留梯度平方的歷史。修正初期偏差後，以前者除以後者的平方根加 ε，避免除以零。")
     st.code("opt = torch.optim.AdamW(groups(model), lr=6e-4, betas=(0.9, 0.95), eps=1e-8)", language="python")
     st.markdown("""
-| AdamW setting · 設定 | What it changes · 影響 |
+| AdamW setting · :small[設定] | What it changes · :small[影響] |
 |---|---|
-| `params` | Groups select the trainable weights and their decay rates. 參數組決定哪些權重參與更新及是否衰減。 |
-| `lr` | Peak 0.0006. The current rate scales both update terms. 峰值為 0.0006，當步學習率影響梯度更新及權重衰減。 |
-| `β₁ = 0.9` | Mix 90% of the old m with 10% of the current gradient. 保留舊 m 的 90%，加入當前梯度的 10%。 |
-| `β₂ = 0.95` | Mix 95% of the old v with 5% of the squared gradient. 保留舊 v 的 95%，加入當前梯度平方的 5%。 |
-| `eps = 1e-8` | Add ε after the square root to keep the denominator positive. 開根號後才加 ε，避免分母為零。 |
-| `weight_decay` | 0.1 for matrices, 0 for vectors. Applied once per update. 矩陣設 0.1，向量設 0，每次更新套用一次。 |
-| `fused` | Combine operations on supported hardware. 在支援的裝置上合併執行更新運算。 |
+| `params` | Groups select the trainable weights and their decay rates. :small[參數組決定哪些權重參與更新及是否衰減。] |
+| `lr` | Peak 0.0006. The current rate scales both update terms. :small[峰值為 0.0006，當步學習率影響梯度更新及權重衰減。] |
+| `β₁ = 0.9` | Mix 90% of the old m with 10% of the current gradient. :small[保留舊 m 的 90%，加入當前梯度的 10%。] |
+| `β₂ = 0.95` | Mix 95% of the old v with 5% of the squared gradient. :small[保留舊 v 的 95%，加入當前梯度平方的 5%。] |
+| `eps = 1e-8` | Add ε after the square root to keep the denominator positive. :small[開根號後才加 ε，避免分母為零。] |
+| `weight_decay` | 0.1 for matrices, 0 for vectors. Applied once per update. :small[矩陣設 0.1，向量設 0，每次更新套用一次。] |
+| `fused` | Combine operations on supported hardware. :small[在支援的裝置上合併執行更新運算。] |
 """)
     st.caption("These are the reproduction settings. Each parameter has its own m and v. Only optimizer.step() advances them. "
                "· 這是重現版設定。每個參數各有自己的 m、v，只有 optimizer.step() 才會更新它們。")
@@ -1289,11 +1319,12 @@ with t_s3:
     st.caption("CPU · Raw second moment v after a single spike on update 4. Smaller β₂ reacts faster and forgets faster. "
                "· 第四次更新出現尖峰。圖中是未修正的二階動量 v，β₂ 較小時反應更快，衰減也更快。")
 
-    st.subheader("02 · Global gradient norm · 全域梯度裁剪")
+    st.subheader("02 · Global gradient norm")
+    st.caption("全域梯度裁剪")
     chapter(8239, "Clip after backward · 反向傳播後裁剪")
     st.markdown("Clip once after all backward calls for this update. All gradients share one scale factor. "
-                "Log the returned norm to see spikes even when clipping is active.  \n"
-                "這次更新所需的梯度全部累積完才裁剪。把所有梯度當成長向量，超過上限才按同一比例縮小。函式傳回裁剪前的長度。")
+                "Log the returned norm to see spikes even when clipping is active.")
+    st.caption("這次更新所需的梯度全部累積完才裁剪。把所有梯度當成長向量，超過上限才按同一比例縮小。函式傳回裁剪前的長度。")
     st.code("loss.backward()\nnorm = torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)\nopt.step()", language="python")
     clip_rows = []
     for pair in [(3., 4.), (.3, .4)]:
@@ -1303,11 +1334,12 @@ with t_s3:
     st.dataframe(pd.DataFrame(clip_rows), hide_index=True)
     st.caption("Two CPU tensors. This caps the gradient norm, not the length of the AdamW update. · 兩個 CPU 張量。裁剪限制梯度長度，AdamW 還會依動量和學習率決定更新量。")
 
-    st.subheader("03 · Warm-up and cosine decay · 熱身與餘弦衰減")
+    st.subheader("03 · Warm-up and cosine decay")
+    st.caption("熱身與餘弦衰減")
     chapter(8466, "Learning-rate schedule · 學習率排程")
     st.markdown(f"The lecture counts optimizer updates. Warm up for {s3.WARMUP:,} updates, then ease from {s3.PEAK:g} to {s3.FLOOR:g}. "
-                f"Index zero uses peak / {s3.WARMUP}. The floor is at the boundary {s3.STEPS:,}, just after the final update index.  \n"
-                "按優化器更新次數計算。第一步就有小幅度更新，熱身後沿餘弦曲線降低學習率。每個參數組都用同一步數。")
+                f"Index zero uses peak / {s3.WARMUP}. The floor is at the boundary {s3.STEPS:,}, just after the final update index.")
+    st.caption("按優化器更新次數計算。第一步就有小幅度更新，熱身後沿餘弦曲線降低學習率。每個參數組都用同一步數。")
     chapter(8519, "Apply the rate to every group · 逐組設定學習率")
     schedules = ["cosine", "constant", "linear", "exponential"]
     middle = (s3.WARMUP + s3.STEPS) // 2
@@ -1316,45 +1348,99 @@ with t_s3:
     rates.index.name = "step"
     st.line_chart(rates.reset_index(), x="step", y=schedules, height=250)
     st.caption("Cosine follows the lecture. The three comparisons share the same warm-up. Constant stays at peak, linear removes equal amounts, "
-               "exponential keeps a fixed fraction per update. These curves show rates, not model loss.  \n"
-               "影片採用餘弦衰減。另三條曲線共用相同熱身。固定排程維持峰值，線性每次減去等量，指數每次乘上固定比例。圖中只比較學習率。")
+               "exponential keeps a fixed fraction per update. These curves show rates, not model loss.")
+    st.caption("影片採用餘弦衰減。另三條曲線共用相同熱身。固定排程維持峰值，線性每次減去等量，指數每次乘上固定比例。圖中只比較學習率。")
     sample_rates = rates.loc[[0, s3.WARMUP - 1, middle, s3.STEPS]].reset_index()
     st.dataframe(sample_rates.style.format({name: "{:.6e}" for name in schedules}), hide_index=True)
     st.caption("At the midpoint of decay, linear and cosine cross. Their rates differ on either side. · 衰減中點的線性與餘弦學習率相同，中點前後兩者有別。")
-    with st.expander("get_lr · 計算學習率，再交給 AdamW"):
+    with st.expander("get_lr · :small[計算學習率，再交給 AdamW]"):
         st.code(inspect.getsource(s3.get_lr), language="python")
         st.code("lr = get_lr(step, schedule='cosine')\nfor group in opt.param_groups:\n    group['lr'] = lr\nopt.step()", language="python")
 
-    st.subheader("04 · Batch size, decay and fused AdamW · 批次、權重衰減與融合")
+    st.subheader("04 · Batch size, decay and fused AdamW")
+    st.caption("批次、權重衰減與融合")
     chapter(8781, "Optimizer groups · 參數分組")
     st.markdown("GPT-3 ramps batch size. The reproduction keeps 524,288 tokens per update. Apply weight decay to embeddings and matrices. "
-                "Exclude biases and LayerNorm vectors. On a supported CUDA build the optimizer can fuse operations.  \n"
-                "這次重現固定每步 token 數。矩陣和嵌入表套用 0.1 衰減，偏置及 LayerNorm 向量不衰減。符合條件的 CUDA 可融合更新運算。")
+                "Exclude biases and LayerNorm vectors. On a supported CUDA build the optimizer can fuse operations.")
+    st.caption("這次重現固定每步 token 數。矩陣和嵌入表套用 0.1 衰減，偏置及 LayerNorm 向量不衰減。符合條件的 CUDA 可融合更新運算。")
     with torch.device("meta"):
         grouped = s3.groups(GPT(GPTConfig(vocab_size=50304)))
     st.dataframe(pd.DataFrame([{"decay · 衰減": g["weight_decay"], "tensors · 張量": len(g["params"]),
                                 "parameters · 參數": sum(p.numel() for p in g["params"])} for g in grouped]), hide_index=True)
     st.caption("Shape counts for V = 50,304 with tied weights counted once. No GPU timing here. · 依形狀計數，共用權重只算一次。此處未量測 GPU 時間。")
     st.caption("See Study notes → Weight decay for a one-step CPU comparison. · 到學習筆記的「權重衰減」看一次 CPU 更新的對照。")
-    with st.expander("Optimizer source · 查看分組與融合條件"):
+    with st.expander("Optimizer source · :small[查看分組與融合條件]"):
         st.code(inspect.getsource(s3.groups) + "\n" + inspect.getsource(s3.optimizer), language="python")
 
-    st.subheader("05 · Gradient accumulation · 梯度累積")
+    st.subheader("05 · Gradient accumulation")
+    st.caption("梯度累積")
     chapter(9249, "Build one large batch · 合成大批次")
     training_loop("accum")
     proof = s3.accumulation_example()
     runs = proof["runs"]
-    st.markdown("**How the gradient builds up · 梯度如何累積**　CPU · 4 passes · 四輪小實驗")
-    st.caption("Teal bars show each contribution. The orange line tracks .grad. The dashed line is the full batch. "
-               "· 綠柱為每輪加入的梯度，橙線為累計 .grad，虛線為整批一次算出的梯度。")
+    st.markdown("**How the gradient builds up** · One weight, four CPU passes")
+    st.caption("梯度如何累積 · 單一權重，四輪 CPU 小實驗")
+    st.markdown("Teal bars show each contribution. The orange line tracks `.grad`. The dashed line is the full batch.")
+    st.caption("橫軸為反向輪次，縱軸為梯度。綠柱為每輪加入的梯度，橙線為累計 .grad，虛線為整批一次算出的梯度。")
     st.altair_chart(gradient_plot(runs), width="stretch")
     st.markdown("For equally sized micro-batches, divide each mean loss by the number of micro-steps before backward. "
-                "Clear gradients once at the start and update once at the end.  \n"
-                "等大小的小批次各自已算平均。反向傳播前要再除以累積次數，整輪只清空一次梯度、更新一次權重。")
+                "Clear gradients once at the start and update once at the end.")
+    st.caption("等大小的小批次各自已算平均。反向傳播前要再除以累積次數，整輪只清空一次梯度、更新一次權重。")
     st.markdown("Each forward produces its own logits and mean loss. Backpropagate immediately and keep the parameter gradients. "
-                "Add detached losses only for reporting.  \n"
-                "每批的 logits 用來算當批的 loss，隨即反向傳播。保留的是參數的梯度。另加總脫離計算圖的 loss 供顯示。")
-    with st.expander("Where the loop repeats · 哪幾行要重複"):
+                "Add detached losses only for reporting.")
+    st.caption("每批的 logits 用來算當批的 loss，隨即反向傳播。保留的是參數的梯度。另加總脫離計算圖的 loss 供顯示。")
+    st.markdown("### Why divide by four?")
+    st.caption("為甚麼要除以四？")
+    chapter(9602, "Andrej Karpathy’s toy example · 線性回歸小實驗")
+    st.markdown("This reproduction switches from the chart’s single weight to a linear layer. Both paths use the same four inputs, "
+                "16 features per input and one output. The weights stay fixed throughout.")
+    st.caption("依影片重寫。這裡把圖中的單一權重換成線性層。兩種做法共用四筆資料，每筆有 16 個特徵、預測一個值，全程保持權重不變。")
+    st.markdown("**A · One batch.** `mse_loss` averages the four squared errors. One backward call gives the gradient of that mean.")
+    st.caption("整批算一次。四個平方誤差已取平均，反向一次就得到平均損失的梯度。")
+    st.code("""import torch
+from torch.nn.functional import mse_loss
+
+torch.manual_seed(1337)
+net = torch.nn.Linear(16, 1, bias=False, dtype=torch.float64)
+x = torch.randn(4, 16, dtype=torch.float64)
+y = torch.randn(4, 1, dtype=torch.float64)
+
+full = mse_loss(net(x), y)
+full.backward()
+grad_a = net.weight.grad.clone()
+print(full.item(), grad_a.norm().item())""", language="python")
+    st.markdown("**B · Four micro-batches.** Each loss covers one example. Backward adds gradients, so divide each loss "
+                "by `K = 4` before calling `backward()`. Only the value from `loss.item()` goes into the log.")
+    st.caption("逐筆算四次。每次反向都會把梯度加進去，所以每筆損失要先除以四。另用 loss.item() 記錄數值。")
+    st.latex(r"\nabla_w\left(\frac{L_1+L_2+L_3+L_4}{4}\right)=\sum_{i=1}^4\nabla_w\left(\frac{L_i}{4}\right)")
+    with torch.random.fork_rng(devices=[]):
+        torch.random.default_generator.manual_seed(1337)
+        comparisons = s3.mse_comparison()
+    st.code("""net.zero_grad(set_to_none=True)
+K = len(x)  # four equal micro-batches of one example
+total = 0.0
+for i in range(K):
+    loss = mse_loss(net(x[i]), y[i]) / K
+    total += loss.item()
+    loss.backward()
+
+grad_b = net.weight.grad
+print(total, grad_b.norm().item())
+torch.testing.assert_close(grad_b, grad_a)""", language="python")
+    st.markdown("**Run A, then B.** Remove `/ K` in B to reproduce the middle row. The final assertion will then fail.")
+    st.caption("先執行 A，再執行 B。把 B 的 / K 刪掉，就會得到下表中間一列，最後的梯度比對也會失敗。")
+    baseline = comparisons[0][1]
+    st.dataframe(pd.DataFrame([
+        {"Method": method, "Backward calls": calls, "Logged loss": loss, "Gradient norm": grad.norm().item(),
+         "Max |Δgrad| vs A": (grad - baseline).abs().max().item()}
+        for (method, calls), (loss, grad) in zip(
+            [("A · Full batch", 1), ("B · No division", 4), ("B · Divide by 4", 4)], comparisons)
+    ]).style.format({"Logged loss": "{:.6f}", "Gradient norm": "{:.6f}", "Max |Δgrad| vs A": "{:.2e}"}), hide_index=True)
+    st.markdown("Without division both the logged loss and the gradient norm are **4×** the full-batch values. "
+                "With division, all 16 gradient entries match up to rounding. Dividing just the log after backward cannot fix `.grad`.")
+    st.caption("漏除時，累計損失與梯度範數都是整批的四倍。先除再反向，16 個梯度分量就和整批一致，只差浮點誤差。事後只把顯示值除以四，梯度仍會大四倍。")
+
+    with st.expander("Where the loop repeats · :small[哪幾行要重複]"):
         st.code(inspect.getsource(s3.train_step), language="python")
     st.code(inspect.getsource(s3.accum_steps), language="python")
     st.dataframe(pd.DataFrame([dict(B=b, T=1024, ranks=r, micro_steps=s3.accum_steps(b, 1024, r), tokens_per_update=s3.TOTAL)
@@ -1362,11 +1448,12 @@ with t_s3:
 
     st.markdown("[GPT-3 Table 2.1](https://arxiv.org/pdf/2005.14165#page=8) lists 0.5M tokens per update for Small and 1M for XL. "
                 "The reproduction chooses 524,288. Reuse memory for each micro-batch while keeping the gradients. "
-                "This saves activation memory but still processes every token.  \n"
-                "GPT-3 Small 的目標是每步約 50 萬個 token，XL 是 100 萬。重現版選 524,288。"
+                "This saves activation memory but still processes every token.")
+    st.caption("GPT-3 Small 的目標是每步約 50 萬個 token，XL 是 100 萬。重現版選 524,288。"
                 "每輪反向傳播後可重用中間結果佔用的記憶體，梯度則留下來。所有 token 仍要逐一計算。")
-    chapter(9602, "Four examples, one update · 四個例子，一次更新")
-    st.markdown(f"**CPU example · CPU 例子**　`loss = (w − y)²`　`w = 1`　`y = {proof['targets']}`")
+    st.markdown("**One weight through AdamW**")
+    st.caption("追蹤一個權重如何更新。以下沿用上方圖表的純量例子。")
+    st.markdown(f"**CPU example**　`loss = (w − y)²`　`w = 1`　`y = {proof['targets']}`")
     st.dataframe(pd.DataFrame(runs["split"]), hide_index=True)
     st.caption("The gradient changes on backward. AdamW reads the final clipped value once. The next zero_grad clears the gradient "
                "and preserves the two moments. Blank cells mean no value has been stored. · 每輪反向傳播累積梯度。"
@@ -1379,34 +1466,37 @@ with t_s3:
     st.caption("Compare before clipping. Clipping can hide a missing division. If valid token counts differ, weight each mean by "
                "its fraction of the total valid tokens. · 裁剪可能掩蓋漏除的錯誤，先比對原始梯度。"
                "若各批有效 token 數不同，要按有效 token 比例加權。")
-    with st.expander("CPU example source · 查看對照程式"):
+    with st.expander("CPU example source · :small[查看對照程式]"):
         st.code(inspect.getsource(s3.accumulation_example), language="python")
 
-    st.subheader("06 · Distributed data parallel · 分散式資料平行")
+    st.subheader("06 · Distributed data parallel")
+    st.caption("分散式資料平行")
     chapter(10012, "One replica per process · 每個程序一份模型")
     training_loop("ddp")
     st.markdown("RANK picks a slice, LOCAL_RANK picks the device, WORLD_SIZE counts processes. Each replica accumulates locally. "
-                "Synchronize on the last backward pass. DDP averages the gradients. Reduce the detached loss separately for reporting.  \n"
-                "各程序從不同位置讀取，先在本機累積。最後一次反向才同步並平均梯度。顯示用的 loss 另行彙總。")
+                "Synchronize on the last backward pass. DDP averages the gradients. Reduce the detached loss separately for reporting.")
+    st.caption("各程序從不同位置讀取，先在本機累積。最後一次反向才同步並平均梯度。顯示用的 loss 另行彙總。")
     st.dataframe(pd.DataFrame([{"rank": rank, "first input start": s3.rank_window(rank, 8, 16, 1024, 0)[0],
                                 "next input start": s3.rank_window(rank, 8, 16, 1024, 1)[0]} for rank in range(8)]), hide_index=True)
     st.caption("Calculated offsets. The two-process CPU comparison runs in test_section3.py. · 表內是計算出的偏移量。兩程序 CPU 對照在測試檔內執行。")
-    with st.expander("Complete update · 查看一次完整更新"):
+    with st.expander("Complete update · :small[查看一次完整更新]"):
         st.code(inspect.getsource(s3.train_step), language="python")
 
-    st.subheader("07 · Token shards · 分片讀取")
+    st.subheader("07 · Token shards")
+    st.caption("分片讀取")
     chapter(11421, "From documents to batches · 從文件到批次")
     st.markdown("Insert a boundary before each document, check that IDs fit in uint16 before storage, then read batches as long indices. "
-                "Reserve the first shard for validation and move all ranks to the next shard together.  \n"
-                "文件前加上邊界記號，確認編號能存入 uint16。讀取時轉成 long，保留第一個分片做驗證。所有程序應同時換片。")
-    with st.expander("Synthetic IDs and split · 人造編號與切分"):
+                "Reserve the first shard for validation and move all ranks to the next shard together.")
+    st.caption("文件前加上邊界記號，確認編號能存入 uint16。讀取時轉成 long，保留第一個分片做驗證。所有程序應同時換片。")
+    with st.expander("Synthetic IDs and split · :small[人造編號與切分]"):
         st.code(inspect.getsource(s3.example), language="python")
 
-    st.subheader("08 · Validation, sampling and checkpoints · 驗證、取樣與檢查點")
+    st.subheader("08 · Validation, sampling and checkpoints")
+    st.caption("驗證、取樣與檢查點")
     chapter(12190, "Evaluate on held-out examples · 用保留樣本評估")
     st.markdown("Use eval mode and no gradients on the same held-out batches. Give sampling its own random generator. "
-                "A restart also needs the optimizer, step, RNG states and each loader position alongside the model and configuration.  \n"
-                "驗證時停用梯度並固定批次，取樣使用獨立的亂數產生器。若要接續訓練，除了模型與設定，還要保存優化器、步數、亂數狀態與各載入器位置。")
+                "A restart also needs the optimizer, step, RNG states and each loader position alongside the model and configuration.")
+    st.caption("驗證時停用梯度並固定批次，取樣使用獨立的亂數產生器。若要接續訓練，除了模型與設定，還要保存優化器、步數、亂數狀態與各載入器位置。")
     st.caption("Local check · 1 block, 8 invented IDs, 4 equal micro-batches per update, 2 held-out batches. No checkpoint is written. "
                "· 本機小實驗只用一個區塊、八個人造 ID，每次更新累積四個小批次，另留兩批驗證，不寫入檢查點。")
     demo = s3.run_example() if st.button("Run 8 CPU updates and score 4 endings · 執行八步並評分", key="s3_run") else None
@@ -1415,11 +1505,12 @@ with t_s3:
         st.line_chart(history, x="step", y=["loss", "validation"], height=210)
         st.dataframe(history, hide_index=True)
         st.caption(f"Before each update · 更新前讀值　|　final validation · 最後驗證 {demo['after']:.6f}　|　sample ID · 取樣 {demo['sample']}")
-    st.subheader("09 · HellaSwag scoring · 結尾評分")
+    st.subheader("09 · HellaSwag scoring")
+    st.caption("結尾評分")
     chapter(12503, "Score continuations, then launch · 評估後才開始長訓練")
     st.markdown("Shift the targets and mask together. Sum cross-entropy only on each ending, divide by its token count and pick the smallest mean. "
-                "Across ranks add correct and total counts before dividing.  \n"
-                "答案和遮罩一起平移。只計結尾 token 的平均交叉熵，選最低者。跨程序先加總答對題數及總題數，再求準確率。")
+                "Across ranks add correct and total counts before dividing.")
+    st.caption("答案和遮罩一起平移。只計結尾 token 的平均交叉熵，選最低者。跨程序先加總答對題數及總題數，再求準確率。")
     st.code(inspect.getsource(s3.ending_losses), language="python")
     if demo:
         st.dataframe(pd.DataFrame({"option": list("ABCD"), "ending IDs": [str(e) for e in demo["endings"]],
@@ -1429,70 +1520,96 @@ with t_s3:
                "· 第八步以人造結尾驗算評分規則。尚未量測正式準確率或執行長訓練。")
 
 # ---------------------------------------------------------------------------------------------------- Recipe
+def recipe_for_display(markdown):
+    """The generated recipe pairs each English instruction with a translation after a hard break."""
+    lines = markdown.splitlines()
+    for i, line in enumerate(lines):
+        if line.startswith("#") and " · " in line:
+            title, translation = line.rsplit(" · ", 1)
+            lines[i] = title + "\n\n:small[" + translation + "]"
+        elif line.startswith("**") and " · " in line.split("**")[1]:
+            _, heading, body = line.split("**", 2)
+            label, translation = heading.split(" · ", 1)
+            lines[i] = f"**{label}** :small[{translation}]{body}"
+        elif line.startswith("|"):
+            cells = line.split("|")
+            for j, cell in enumerate(cells):
+                if " · " in cell:
+                    label, translation = cell.strip().split(" · ", 1)
+                    cells[j] = f" {label} · :small[{translation}] "
+            lines[i] = "|".join(cells)
+        elif i and (lines[i-1].endswith("\\") or line.startswith("每一步")):
+            lines[i] = f":small[{line}]"
+    return "\n".join(lines)
+
+
 with t_recipe:  # the whole video as steps to repeat, each with its check; written by the study page's build_recipe.py
-    st.markdown((pathlib.Path(__file__).parent / "RECIPE.md").read_text())
+    st.markdown(recipe_for_display((HERE / "RECIPE.md").read_text()))
 
 # ---------------------------------------------------------------------------------------------------- Study notes
 with t_notes:
-    st.subheader("Study notes · 學習筆記")
-    st.markdown("### Weight decay · 權重衰減")
+    st.subheader("Study notes")
+    st.caption("學習筆記")
+    st.markdown("### Weight decay")
+    st.caption("權重衰減")
     chapter(8936, "Why decay weights? · 為甚麼要衰減權重？")
     st.markdown("Weight decay is a regularizer. It gently pulls selected weights toward zero to discourage large values. "
-                "AdamW applies this separately from its gradient update, which can still move a weight away from zero.  \n"
-                "權重衰減是一種正則化方法，會把選定的權重往零拉一點，抑制權重過度增長。"
+                "AdamW applies this separately from its gradient update, which can still move a weight away from zero.")
+    st.caption("權重衰減是一種正則化方法，會把選定的權重往零拉一點，抑制權重過度增長。"
                 "AdamW 分開計算衰減與梯度更新，兩者合起來仍可能使權重的絕對值變大。")
     decay_demo = s3.decay_example()
     st.code("w *= 1 - lr * weight_decay  # decay term only", language="python")
-    st.markdown(f"**One CPU step · 一次 CPU 更新**  "
+    st.markdown(f"**One CPU step** · :small[一次 CPU 更新]  "
                 f"{decay_demo['lr']:g} × {decay_demo['wd']:g} = "
                 f"**{decay_demo['lr'] * decay_demo['wd']:.3%}**")
     st.markdown(f"""
-| Parameter · 參數 | Gradient · 梯度 | Before · 更新前 | After · 更新後 |
+| Parameter · :small[參數] | Gradient · :small[梯度] | Before · :small[更新前] | After · :small[更新後] |
 |---|---|---:|---:|
-| Matrix · 矩陣元素 | 0 | 1 | {decay_demo['matrix']:.6f} |
-| Bias · 偏置 | 0 | 1 | {decay_demo['bias']:.6f} |
-| Matrix · 矩陣元素 | `None` | 1 | {decay_demo['skipped']:.6f} |
+| Matrix · :small[矩陣元素] | 0 | 1 | {decay_demo['matrix']:.6f} |
+| Bias · :small[偏置] | 0 | 1 | {decay_demo['bias']:.6f} |
+| Matrix · :small[矩陣元素] | `None` | 1 | {decay_demo['skipped']:.6f} |
 """)
     st.caption("Fresh optimizer at the peak learning rate. A zero gradient isolates decay here. PyTorch skips a parameter with no gradient. "
                "· 此例用全新的優化器，固定在峰值學習率。零梯度讓我們單看衰減效果，沒有梯度的參數則會被跳過。")
     chapter(9014, "Parameter groups · 參數分組")
     st.markdown("In this GPT, tensors with `p.dim() >= 2` include projection matrices and embeddings. The shared embedding counts once. "
-                "Biases and LayerNorm scales are vectors and receive zero decay. See **6 · Train like GPT-3**, step 04.  \n"
-                "這個 GPT 對投影矩陣與嵌入表套用衰減，共用的嵌入表只算一次。偏置與 LayerNorm 的縮放參數是一維向量，"
+                "Biases and LayerNorm scales are vectors and receive zero decay. See **6 · Train like GPT-3**, step 04.")
+    st.caption("這個 GPT 對投影矩陣與嵌入表套用衰減，共用的嵌入表只算一次。偏置與 LayerNorm 的縮放參數是一維向量，"
                 "衰減係數設為零。分組程式見第六個分頁第 04 步。")
     shape_box({"s4"}, "Section 4 preview · 第四節預覽")
     st.markdown("""
 | Step | Note | 筆記 |
 |---|---|---|
-| What 124M counts | Five settings fix the size: 12 layers, 12 heads, 768 channels, 50,257 tokens, 1,024 positions. Counted once, the shared wte/lm_head tensor makes 124,439,808. The paper's 117M is wrong. | 五個設定決定大小；共用的 wte/lm_head 只數一次，共 124,439,808。論文的 117M 是錯的。 |
-| Learned positions | GPT-2 learns a 1024 × 768 position table. Trained columns are no bigger than their starting noise, but neighbouring positions now move together: wave-like, jagged. | GPT-2 學一張 1024 × 768 的位置表。訓練後的列不比起始雜訊大，但相鄰位置一起變化：像波，呈鋸齒。 |
-| Decoder only, pre-norm | No encoder, no cross-attention. LayerNorm before attention and the MLP, plus ln_f before lm_head, keeps the residual stream clean for the gradient. | 沒有 encoder 和 cross-attention。LayerNorm 放在 attention 和 MLP 之前，lm_head 前再加 ln_f，令殘差流對梯度保持乾淨。 |
-| MLP and GELU | 768 → 3072 → 768 with GELU's tanh form, a historical choice kept for exactness. GELU keeps a slope below zero; ReLU does not. | 768 → 3072 → 768，用 tanh 版 GELU（歷史遺留，為求一致而保留）。GELU 在零以下仍有斜率，ReLU 沒有。 |
-| All heads at once | c_attn makes q, k, v for all heads; heads become a batch dimension; the transpose back is the concatenation. Against Build GPT's module per head: the same output and parameters, but 4 matrix multiplications instead of 61 and one mask instead of 12. | c_attn 一次算出所有頭的 q、k、v；頭變成批次維度；轉置回去就是拼接。與 Build GPT 每頭一個模組相比：輸出和參數相同，但矩陣乘法由 61 次減到 4 次，遮罩由 12 份減到 1 份。 |
-| Loading by name | Same names as Hugging Face; four Conv1D weight kinds per block are transposed. Our logits then match Hugging Face's. | 名字與 Hugging Face 相同；每個 block 四種 Conv1D 權重要轉置。之後我們的 logits 與 Hugging Face 一致。 |
-| Top-k sampling | Keep the 50 most likely next tokens, renormalise, draw one, append, repeat. | 保留最可能的 50 個 token，重新正規化，抽一個，接上，重複。 |
-| Batches | From B·T + 1 tokens: x is all but the last, y all but the first. | 由 B·T + 1 個 token：x 去掉最後一個，y 去掉第一個。 |
-| Loss at the start | About ln 50257 ≈ 10.82: the random model is unsure, not confidently wrong. Overfitting one batch proves the loop can learn. | 約 ln 50257 ≈ 10.82：隨機模型是不確定，不是自信地錯。過擬合一個批次證明迴圈學得到東西。 |
-| Weight tying | wte and lm_head are one tensor: about 31% fewer parameters, the same arithmetic. | wte 與 lm_head 是同一個張量：參數少約 31%，計算不變。 |
-| Initialisation | std 0.02; the two c_proj layers per block get 0.02 / √24 because each block adds to the stream twice. | 標準差 0.02；每個 block 的兩個 c_proj 用 0.02 / √24，因為每個 block 向殘差流加兩次。 |
+| What 124M counts | Five settings fix the size: 12 layers, 12 heads, 768 channels, 50,257 tokens, 1,024 positions. Counted once, the shared wte/lm_head tensor makes 124,439,808. The paper's 117M is wrong. | :small[五個設定決定大小；共用的 wte/lm_head 只數一次，共 124,439,808。論文的 117M 是錯的。] |
+| Learned positions | GPT-2 learns a 1024 × 768 position table. Trained columns are no bigger than their starting noise, but neighbouring positions now move together: wave-like, jagged. | :small[GPT-2 學一張 1024 × 768 的位置表。訓練後的列不比起始雜訊大，但相鄰位置一起變化：像波，呈鋸齒。] |
+| Decoder only, pre-norm | No encoder, no cross-attention. LayerNorm before attention and the MLP, plus ln_f before lm_head, keeps the residual stream clean for the gradient. | :small[沒有 encoder 和 cross-attention。LayerNorm 放在 attention 和 MLP 之前，lm_head 前再加 ln_f，令殘差流對梯度保持乾淨。] |
+| MLP and GELU | 768 → 3072 → 768 with GELU's tanh form, a historical choice kept for exactness. GELU keeps a slope below zero; ReLU does not. | :small[768 → 3072 → 768，用 tanh 版 GELU（歷史遺留，為求一致而保留）。GELU 在零以下仍有斜率，ReLU 沒有。] |
+| All heads at once | c_attn makes q, k, v for all heads; heads become a batch dimension; the transpose back is the concatenation. Against Build GPT's module per head: the same output and parameters, but 4 matrix multiplications instead of 61 and one mask instead of 12. | :small[c_attn 一次算出所有頭的 q、k、v；頭變成批次維度；轉置回去就是拼接。與 Build GPT 每頭一個模組相比：輸出和參數相同，但矩陣乘法由 61 次減到 4 次，遮罩由 12 份減到 1 份。] |
+| Loading by name | Same names as Hugging Face; four Conv1D weight kinds per block are transposed. Our logits then match Hugging Face's. | :small[名字與 Hugging Face 相同；每個 block 四種 Conv1D 權重要轉置。之後我們的 logits 與 Hugging Face 一致。] |
+| Top-k sampling | Keep the 50 most likely next tokens, renormalise, draw one, append, repeat. | :small[保留最可能的 50 個 token，重新正規化，抽一個，接上，重複。] |
+| Batches | From B·T + 1 tokens: x is all but the last, y all but the first. | :small[由 B·T + 1 個 token：x 去掉最後一個，y 去掉第一個。] |
+| Loss at the start | About ln 50257 ≈ 10.82: the random model is unsure, not confidently wrong. Overfitting one batch proves the loop can learn. | :small[約 ln 50257 ≈ 10.82：隨機模型是不確定，不是自信地錯。過擬合一個批次證明迴圈學得到東西。] |
+| Weight tying | wte and lm_head are one tensor: about 31% fewer parameters, the same arithmetic. | :small[wte 與 lm_head 是同一個張量：參數少約 31%，計算不變。] |
+| Initialisation | std 0.02; the two c_proj layers per block get 0.02 / √24 because each block adds to the stream twice. | :small[標準差 0.02；每個 block 的兩個 c_proj 用 0.02 / √24，因為每個 block 向殘差流加兩次。] |
 """)
-    st.markdown("**Your questions · 你的問題**")
+    st.markdown("**Your questions**")
+    st.caption("你的問題")
     st.markdown(f"""
 **1. Is 768 a setting we choose? I don't design it in the tokenization step, right?** ([video 6:47]({VIDEO}&t=407s))
 Right. 768 (`n_embd`) is the model's width, chosen when the model is designed. The tokenizer only fixes how many rows `wte` has:
 one per token, 50,257. The proof is in the Target tab: all four GPT-2 sizes share one tokenizer, yet their widths are 768, 1024, 1280
 and 1600. The width's only constraints come from inside the model: it must split evenly into the heads (768 = 12 × 64), and
 `wpe` must have the same width, because the two vectors are added.
-對。768（`n_embd`）是模型的寬度，設計模型時決定；分詞器只決定 `wte` 有多少行：每個 token 一行，共 50,257 行。證據在目標分頁：
-GPT-2 四個大小用同一個分詞器，寬度卻分別是 768、1024、1280、1600。寬度只受模型內部限制：要能平均分給各個頭（768 = 12 × 64），
-而且 `wpe` 要同樣寬，因為兩個向量要相加。
+:small[對。768（`n_embd`）是模型的寬度，設計模型時決定；分詞器只決定 `wte` 有多少行：每個 token 一行，共 50,257 行。證據在目標分頁：]
+:small[GPT-2 四個大小用同一個分詞器，寬度卻分別是 768、1024、1280、1600。寬度只受模型內部限制：要能平均分給各個頭（768 = 12 × 64），]
+:small[而且 `wpe` 要同樣寬，因為兩個向量要相加。]
 
 **2. So 1024 is the context size: at most 1,024 tokens, each position with its own 768-number vector?** ([video 7:10]({VIDEO}&t=430s))
 Yes. `block_size` = 1024, so `wpe` has one row per position, 0 to 1023, and the model reads at most 1,024 tokens at once
 (`forward()` stops a longer input with an assert). Each row is 768 wide, like a token's vector, because the model adds them:
 `x = wte(idx) + wpe(pos)`.
-對。`block_size` = 1024，所以 `wpe` 每個位置一行（0 到 1023），模型一次最多讀 1,024 個 token（更長的輸入會被 `forward()` 的
-assert 擋下）。每行 768 寬，和 token 的向量一樣，因為模型把兩者相加：`x = wte(idx) + wpe(pos)`。
+:small[對。`block_size` = 1024，所以 `wpe` 每個位置一行（0 到 1023），模型一次最多讀 1,024 個 token（更長的輸入會被 `forward()` 的]
+:small[assert 擋下）。每行 768 寬，和 token 的向量一樣，因為模型把兩者相加：`x = wte(idx) + wpe(pos)`。]
 
 **3. Positions get large, so sine and cosine spread them into many dimensions, giving each absolute position a unique vector?**
 ([video 10:21]({VIDEO}&t=621s))
@@ -1501,48 +1618,48 @@ token vectors), each position becomes 768 bounded values from sine and cosine wa
 and the mix of frequencies also makes the offset between two positions easy to read. **GPT-2 does not use sine or cosine.** Its `wpe`
 is an ordinary learned table, 1024 × 768, that starts as random noise and is trained like every other weight. What Karpathy shows
 from 7:56 is that the trained table turns wave-like on its own: the neighbour correlation in the Target tab measures that.
-一半對。那是 2017 年 Transformer 的做法：不直接用 1000 這種原始數字（沒有上限，尺度也和 token 向量不同），而是把每個位置變成
-768 個由不同頻率的正弦、餘弦波得出的有界數值：每個位置都獨一無二，多種頻率也令兩個位置的距離容易讀出。**GPT-2 不用正弦或餘弦。**
-它的 `wpe` 是一張普通的、學出來的表（1024 × 768），由隨機雜訊開始，像其他權重一樣訓練。Karpathy 由 7:56 起展示的是：訓練後的表
-自己變得像波；目標分頁的「相鄰相關」量度的正是這一點。
+:small[一半對。那是 2017 年 Transformer 的做法：不直接用 1000 這種原始數字（沒有上限，尺度也和 token 向量不同），而是把每個位置變成]
+:small[768 個由不同頻率的正弦、餘弦波得出的有界數值：每個位置都獨一無二，多種頻率也令兩個位置的距離容易讀出。**GPT-2 不用正弦或餘弦。**]
+:small[它的 `wpe` 是一張普通的、學出來的表（1024 × 768），由隨機雜訊開始，像其他權重一樣訓練。Karpathy 由 7:56 起展示的是：訓練後的表]
+:small[自己變得像波；目標分頁的「相鄰相關」量度的正是這一點。]
 
 **4. Did GPT-2 move the Add & Norm layer to before the block?** ([video 14:29]({VIDEO}&t=869s))
 Close, with two corrections. Only the Norm moves; the Add stays after each sublayer. And it moves inside the block, to the input of each of
 its two sublayers: `ln_1` before attention, `ln_2` before the MLP, so a block computes `x = x + attn(ln_1(x))`, then `x = x + mlp(ln_2(x))`.
 Separately, one extra LayerNorm, `ln_f`, comes after the last block. (Model tab, first section.)
-接近，但有兩點要更正。搬走的只是 Norm，Add 仍在每個子層之後；而且它搬到 block 之內、兩個子層各自的輸入處：注意力前是 `ln_1`，
-MLP 前是 `ln_2`。另外，最後一個 block 之後多加一個 LayerNorm：`ln_f`。（模型分頁第一部分。）
+:small[接近，但有兩點要更正。搬走的只是 Norm，Add 仍在每個子層之後；而且它搬到 block 之內、兩個子層各自的輸入處：注意力前是 `ln_1`，]
+:small[MLP 前是 `ln_2`。另外，最後一個 block 之後多加一個 LayerNorm：`ln_f`。（模型分頁第一部分。）]
 
 **5. Along the residual path the gradient does not change, right?** ([video 18:45]({VIDEO}&t=1125s))
 Right, along the path itself: an addition passes its gradient to both inputs unchanged, so GPT-2's top gradient reaches every block's input and
 the embeddings as the very same vector (Model tab: measure it with the branches cut). The blocks add their own terms on the side; at
 initialisation those are large, but they never replace the straight copy.
-對，沿著路徑本身是這樣：加法把梯度原樣交給兩個輸入，所以 GPT-2 頂部的梯度以完全相同的向量到達每一層。各 block 在旁邊加上自己的一項，
-初始化時很大，但從不取代直接複製下來的那一份。
+:small[對，沿著路徑本身是這樣：加法把梯度原樣交給兩個輸入，所以 GPT-2 頂部的梯度以完全相同的向量到達每一層。各 block 在旁邊加上自己的一項，]
+:small[初始化時很大，但從不取代直接複製下來的那一份。]
 
 **6. Attention is like thinking, and the MLP like mapping?** ([video 19:47]({VIDEO}&t=1187s))
 One swap. Attention is the communication: tokens exchange information, a weighted sum over earlier positions, the reduce. The MLP is where each
 token thinks on its own, and since it works on every position separately, it is the map. "Thinking" and "map" both belong to the MLP.
-要對調一處：注意力是溝通（reduce）；MLP 才是每個 token 獨自思考的地方，而且它是 map。「思考」和「map」都屬於 MLP。
+:small[要對調一處：注意力是溝通（reduce）；MLP 才是每個 token 獨自思考的地方，而且它是 map。「思考」和「map」都屬於 MLP。]
 
 **7. The settings: `block_size` 1,024 is the context, `vocab_size` the number of tokens, 12 layers with 12 heads in each, so 12 × 12 = 144 heads, and `n_embd` 768 the width?** ([video 28:13]({VIDEO}&t=1693s))
 All correct, including the 144. Each layer's 12 heads have their own weights, each 768 / 12 = 64 wide. `n_head` adds no parameters: it splits the same
 768-wide matrices into 12 slices, so changing it leaves the count unchanged (Target tab).
-全對，包括 144。每層的 12 個頭各有自己的權重，每個頭寬 64。`n_head` 不增加參數：它只是把同一組矩陣切成 12 份。
+:small[全對，包括 144。每層的 12 個頭各有自己的權重，每個頭寬 64。`n_head` 不增加參數：它只是把同一組矩陣切成 12 份。]
 
 **8. What is copying from Hugging Face, matching the names and transposing some weights for?** ([video 29:24]({VIDEO}&t=1764s))
 To prove our own class is right: load OpenAI's trained weights into it, and if every tensor lands in the right place, our logits match Hugging Face's and
 the samples read like English (Model tab: load the weights by name). Three moves: copy each of the 149 named weights by its name (which is why our names copy
 Hugging Face's), skip the mask buffers such as `attn.bias`, and transpose 48 tensors, because OpenAI's TensorFlow `Conv1D` stores a weight as (in, out)
 where PyTorch's `nn.Linear` stores (out, in).
-為了證明我們的類別寫對了：載入 OpenAI 的權重後，logits 與 Hugging Face 的一致、生成的文字通順。三個動作：按名字複製 149 個權重、跳過遮罩 buffer、
-轉置 48 個張量（`Conv1D` 存 (輸入, 輸出)，`nn.Linear` 存 (輸出, 輸入)）。
+:small[為了證明我們的類別寫對了：載入 OpenAI 的權重後，logits 與 Hugging Face 的一致、生成的文字通順。三個動作：按名字複製 149 個權重、跳過遮罩 buffer、]
+:small[轉置 48 個張量（`Conv1D` 存 (輸入, 輸出)，`nn.Linear` 存 (輸出, 輸入)）。]
 
 **9. 768 is the width; what is 3,072?** ([video 20:51]({VIDEO}&t=1251s))
 The width inside the MLP: `c_fc` widens each 768-number vector to 4 × 768 = 3,072, GELU acts there, and `c_proj` brings it back to 768. The factor 4
 comes from the 2017 Transformer (512 → 2,048 → 512). So OpenAI stores `c_fc` as (768, 3072), in-by-out, while our `nn.Linear(768, 3072).weight` is
 (3072, 768): one of the four kinds of weight that get `.t()` before copying.
-MLP 內部的寬度：`c_fc` 把 768 加寬到 4 × 768 = 3,072，做 GELU，再由 `c_proj` 收回 768。4 倍來自 2017 年的 Transformer。所以 `c_fc` 要先轉置才能複製。
+:small[MLP 內部的寬度：`c_fc` 把 768 加寬到 4 × 768 = 3,072，做 GELU，再由 `c_proj` 收回 768。4 倍來自 2017 年的 Transformer。所以 `c_fc` 要先轉置才能複製。]
 
 **10. `forward` creates the model and is the GPT-2 architecture? The input is (B, T), and the output has one more dimension: an index, or the context size?** ([video 31:08]({VIDEO}&t=1868s))
 Two corrections. `forward` creates nothing: `GPT(config)`, or `from_pretrained`, runs `__init__` once, and that builds every part (`wte`, `wpe`, the 12 blocks,
@@ -1550,8 +1667,8 @@ Two corrections. `forward` creates nothing: `GPT(config)`, or `from_pretrained`,
 dimension is the vocabulary. The input `idx` is (B, T) token ids, T at most 1,024; T is the context and stays T. The output `logits` is (B, T, 50,257): at every
 position, one score for every possible next token, which a softmax turns into probabilities. Each position predicts its own next token, so one forward pass
 gives B × T predictions; `idx` (5, 8) gives logits (5, 8, 50,257).
-有兩點要更正。`forward` 不建立任何東西：`__init__` 造好所有部件，`forward` 是數據流過它們的路線；`__init__` 是零件，`forward` 是接線。多出來的維度是詞彙表：
-`logits` 是 (B, T, 50,257)，每個位置對每一個可能的下一個 token 給一個分數；T 是上下文，輸出時仍是 T。每個位置都預測自己的下一個 token。
+:small[有兩點要更正。`forward` 不建立任何東西：`__init__` 造好所有部件，`forward` 是數據流過它們的路線；`__init__` 是零件，`forward` 是接線。多出來的維度是詞彙表：]
+:small[`logits` 是 (B, T, 50,257)，每個位置對每一個可能的下一個 token 給一個分數；T 是上下文，輸出時仍是 T。每個位置都預測自己的下一個 token。]
 
 **11. Karpathy takes the first 24 GPT-2 tokens and views them as 4 × 6, then makes the labels in the same shape. Is the 4 the channels, and why the same shape?** ([video 48:39]({VIDEO}&t=2919s))
 The 4 is B, the batch: 4 independent rows; the 6 is T, the positions in each row. C, the channels, appears only after `wte` (each token becomes 768 numbers:
@@ -1559,8 +1676,8 @@ The 4 is B, the batch: 4 independent rows; the 6 is T, the positions in each row
 cell needs an answer: the next token in the text. Load B·T + 1 = 25 tokens so the last cell has one too; `x = buf[:-1]` and `y = buf[1:]`, both `.view(4, 6)`.
 y is the text shifted left by one, made from the same buffer at the same time, and `y[b, t]` is the answer for `x[b, t]`: x[0, 2] is `:` and y[0, 2] is the
 newline, 198. One 4 × 6 batch is 24 predictions against 24 answers.
-4 是 B（批次，4 條獨立的行），6 是 T（每行的位置數）；C（channel）要經過 `wte` 才出現。每一格都作預測，所以每一格都要答案：文字裡的下一個 token。
-多載入一個（25 個），`x = buf[:-1]`、`y = buf[1:]`，同時由同一個 buffer 得到；`y[b, t]` 就是 `x[b, t]` 的答案。
+:small[4 是 B（批次，4 條獨立的行），6 是 T（每行的位置數）；C（channel）要經過 `wte` 才出現。每一格都作預測，所以每一格都要答案：文字裡的下一個 token。]
+:small[多載入一個（25 個），`x = buf[:-1]`、`y = buf[1:]`，同時由同一個 buffer 得到；`y[b, t]` 就是 `x[b, t]` 的答案。]
 
 **12. Too many batches cut the sentences, because attention works only inside each batch: 4 batches, 4 separate attention pools?** ([video 48:25]({VIDEO}&t=2905s))
 Right about the pools, but it is 1 batch of 4 rows. The rows never see each other: change every token of row 0 and the other rows' logits move by 0, while
@@ -1568,8 +1685,8 @@ row 0's own move by 2.56 (the control). So a row boundary does cut the text: row
 nothing; the row length, T, limits the context, and the loader still uses all 338,025 tokens (every 2,640 batches of 4 × 32). With the tokens per batch fixed,
 more rows would mean shorter rows, which is why GPT-2 keeps T at the full 1,024 (about 3,380 characters here) and lets B change with memory: for 4,096 tokens,
 4 × 1,024 learns longer passages than 64 × 64. Each row also trains every context length from 1 to T, as generation needs.
-「各自分開的池」說對了，但這是 1 個批次、4 行：行與行互相看不見，所以行邊界確實切斷文字。可是限制上下文的是行長 T，不是行數 B；數據也沒有變少。
-所以 GPT-2 把 T 定在 1,024，調整的是 B：同樣 4,096 個 token，4 × 1,024 學得到比 64 × 64 更長的段落。
+:small[「各自分開的池」說對了，但這是 1 個批次、4 行：行與行互相看不見，所以行邊界確實切斷文字。可是限制上下文的是行長 T，不是行數 B；數據也沒有變少。]
+:small[所以 GPT-2 把 T 定在 1,024，調整的是 B：同樣 4,096 個 token，4 × 1,024 學得到比 64 × 64 更長的段落。]
 
 **13. At some step the batches are joined into one longer dense layer, for the feed-forward or the gradient, so the links are not cut?** ([video 52:53]({VIDEO}&t=3173s))
 No: the rows are never joined back into one context. They meet in two places. The loss: `logits.view(-1, 50257)` turns (4, 6, 50,257) into (24, 50,257),
@@ -1577,8 +1694,8 @@ which only lines 24 predictions up against 24 answers (row b·6 + t is `logits[b
 The gradient: all rows share the weights, so their corrections add up. The batch's gradient equals the average of the 4 rows' own gradients to 6.0e-08,
 while row 0's alone is off by 5.7e-02 (block 0's `c_fc`). Like 4 students writing in separate rooms (no shared context) whose corrections the teacher averages
 into one update of the same textbook (shared weights). What each row learns is kept in the weights; only the text before a row's first token is lost.
-不是：行與行從不會接回同一個上下文。它們只在兩處交會：損失（把 24 個預測排好對著 24 個答案，取平均）和梯度（共用權重，整批梯度 = 4 行梯度的平均）。
-好比 4 個學生在不同房間考試（沒有共享上下文），老師把批改平均後更新同一本課本（共享權重）。
+:small[不是：行與行從不會接回同一個上下文。它們只在兩處交會：損失（把 24 個預測排好對著 24 個答案，取平均）和梯度（共用權重，整批梯度 = 4 行梯度的平均）。]
+:small[好比 4 個學生在不同房間考試（沒有共享上下文），老師把批改平均後更新同一本課本（共享權重）。]
 
 **14. Karpathy uses AdamW as a black box. How does it compare with Adam and with the basic SGD in the optimisation process?** ([video 56:42]({VIDEO}&t=3402s), around 57:04; the Train tab's SGD, Adam and AdamW valley)
 All three turn the gradient into a step; they differ in how. SGD steps lr × the gradient, so one learning rate has to suit the steepest and the flattest
@@ -1588,34 +1705,34 @@ In Adam the decay is added to the gradient and divided by √v̂ too, so on each
 with no decay, SGD's flat weight is at 0.54 and Adam's at 2.99 (the target is 3); with wd 0.1, Adam ends at (0.48, 1.93), near the L2 minimum that SGD also reaches, and AdamW at (2.42, 1.81):
 it pulls the flat weight less and the steep weight more.
 The price is m and v: two more numbers per weight, about 1 GB for the 124M model in float32.
-三者都把梯度變成一步。SGD 每步走 lr × 梯度，一個學習率要同時遷就最陡和最平的權重。Adam 為每個權重保留 m（方向）和 v（梯度平方的平均），每步走 lr·m̂/√v̂，約 lr。
-AdamW 把權重衰減從 √v̂ 的除法裡拿出來，衰減項每步把選定的權重往零拉回 lr·wd 的比例。Adam 的衰減則加進梯度，再由動量與平方梯度的平均值調整。代價是 m 和 v：124M 模型多約 1 GB。
+:small[三者都把梯度變成一步。SGD 每步走 lr × 梯度，一個學習率要同時遷就最陡和最平的權重。Adam 為每個權重保留 m（方向）和 v（梯度平方的平均），每步走 lr·m̂/√v̂，約 lr。]
+:small[AdamW 把權重衰減從 √v̂ 的除法裡拿出來，衰減項每步把選定的權重往零拉回 lr·wd 的比例。Adam 的衰減則加進梯度，再由動量與平方梯度的平均值調整。代價是 m 和 v：124M 模型多約 1 GB。]
 
 **15. Is the loop after the optimizer a real training loop? 50 times: zero the gradients, feed the data and labels to get the logits and the loss, backward on the loss, then the optimizer's step?** ([video 56:42]({VIDEO}&t=3402s))
 Yes, that is the order, and those four lines are the core of every training run in the video. Zero first because `loss.backward()` adds into `.grad`.
 But this loop is not yet training: x and y never change, so 50 steps only memorise one batch (10.96 → 0.36 here): the overfit test. Real training changes one line,
 `x, y = loader.next_batch()` inside the loop; Section 3 adds the learning-rate schedule, clipping and accumulation around the same four lines.
-對，順序就是這樣。但 x、y 從不改變，50 步只是背熟一個批次（過擬合測試）；真正訓練只要在迴圈內改成 `x, y = loader.next_batch()`。
+:small[對，順序就是這樣。但 x、y 從不改變，50 步只是背熟一個批次（過擬合測試）；真正訓練只要在迴圈內改成 `x, y = loader.next_batch()`。]
 
 **16. `buf.to(device)` must be written `buf = buf.to(device)`: how is that different from moving the whole model, when the device was already detected?** ([video 41:47]({VIDEO}&t=2507s) and 56:42)
 Detecting only picks the name: "cuda" if available, else "mps" on Apple silicon, else "cpu". `model.to(device)` moves the module's parameters in place
 and returns the same module, so the result can be ignored. `buf.to(device)` returns a new tensor on the device and leaves `buf` where it was, so
 without the assignment the first operation with the model fails with a device error ("same device" on CUDA; placeholder storage on mps). Modules move in place; tensors return copies.
-偵測只選定名字。模組 `.to()` 原地搬參數；張量 `.to()` 傳回新張量、原本的不動，所以一定要寫回 `buf = buf.to(device)`。
+:small[偵測只選定名字。模組 `.to()` 原地搬參數；張量 `.to()` 傳回新張量、原本的不動，所以一定要寫回 `buf = buf.to(device)`。]
 
 **17. Because the batch or the number of tokens is small, many tokens stay unused, and that drives the loss down?** ([video 1:02:00]({VIDEO}&t=3720s), around 1:04:57)
 Close, but the cause is the vocabulary, not the batch: tiny Shakespeare uses only 11,706 of GPT-2's 50,257 tokens, so 38,551 never occur. Learning to
 stop predicting them takes the loss from 10.82 (an even guess over all 50,257) to 9.37 (an even guess over the 11,706); learning how often each occurs
 takes it to 6.32, with no context at all. After 50 fresh batches the loss is 6.80, so the fast early fall is these easy gains; learning from context
 is the slow part below 6.32. (OpenAI's trained GPT-2 scores 5.11 on the first batch.)
-原因在詞彙表，不在批次：tiny Shakespeare 只用了 11,706 個 token，38,551 個從不出現。學會不預測它們（10.82 → 9.37）、再學會出現頻率（6.32），都是容易的進步；6.32 以下才是從上下文學習。
+:small[原因在詞彙表，不在批次：tiny Shakespeare 只用了 11,706 個 token，38,551 個從不出現。學會不預測它們（10.82 → 9.37）、再學會出現頻率（6.32），都是容易的進步；6.32 以下才是從上下文學習。]
 
 **18. Karpathy said to overfit first to check the architecture, and I noted his other checks earlier. Where are they?** ([video 56:42]({VIDEO}&t=3402s))
 In the makemore lectures (the Build GPT study page): overfit one batch, then minibatches, then find a learning rate; split train, dev and test; fix the
 initial loss (close to ln V); stop saturated units; look inside at activations, gradients and the update-to-data ratio near 1e-3. The Recipe tab now
 collects them with this video's own checks (logits against OpenAI's, honest timing, speed-ups that leave the loss alone, evaluating the reference first),
 each with this model's number.
-在 makemore 系列（Build GPT 研習頁）：先過擬合一個批次、再小批次、再找學習率；切分訓練/開發/測試；修正初始損失；避免飽和；看更新與數據比（約 1e-3）。「做法」分頁已把它們連同本片的檢查集中成一張清單。
+:small[在 makemore 系列（Build GPT 研習頁）：先過擬合一個批次、再小批次、再找學習率；切分訓練/開發/測試；修正初始損失；避免飽和；看更新與數據比（約 1e-3）。「做法」分頁已把它們連同本片的檢查集中成一張清單。]
 
 **19. "Attention Is All You Need" (section 3.4, citing reference [30]) ties the embedding because tokens with a similar meaning should get similar probabilities. How does one shared table do that?** ([video 1:06:14]({VIDEO}&t=3974s), around 1:08:16)
 The top layer scores candidate token j with a dot product, h · w_j, between the last vector h and row j of `lm_head`. Tying makes that row the token's own
@@ -1624,8 +1741,8 @@ embedding, so score_j = h · e_j, and two tokens' scores differ by h · (e_a −
 0.000044%. So "near at the input" becomes "similar probability at the output" by itself, and the similarity is learned once instead of twice. Training
 gains too: the classifier's gradient reaches all 50,257 rows at every step, the input lookup only the 67 tokens of a 4 × 32 batch; tied, every row
 gets both. The idea is Press and Wolf, "Using the Output Embedding to Improve Language Models" (2017).
-頂層用點積 h · w_j 替候選 token 打分；共用後 w_j 就是該 token 自己的嵌入 e_j，所以兩個 token 的分數差是 h · (e_a − e_b)，兩行相近時差就小：
-Monday 與 Tuesday 的行餘弦 0.89，機率 3.1% 與 4.1%，cat 只有 0.000044%。輸入端相近自然變成輸出端機率相近；分類器的梯度還會到達每一行。
+:small[頂層用點積 h · w_j 替候選 token 打分；共用後 w_j 就是該 token 自己的嵌入 e_j，所以兩個 token 的分數差是 h · (e_a − e_b)，兩行相近時差就小：]
+:small[Monday 與 Tuesday 的行餘弦 0.89，機率 3.1% 與 4.1%，cat 只有 0.000044%。輸入端相近自然變成輸出端機率相近；分類器的梯度還會到達每一行。]
 
 **20. `wte` and `lm_head` have the same shape, but every element is equal and even the address is the same. One is used before the network, the other after it: why the same values? A loop?** ([video 1:06:14]({VIDEO}&t=3974s), around 1:07:24)
 No loop: the two names point at one object. The values flowing through the model do differ at the two ends: ids (B, T) become vectors (B, T, 768) at the
@@ -1633,8 +1750,8 @@ bottom, and the last vectors (B, T, 768) become logits (B, T, 50,257) at the top
 `lm_head.weight` are not activations but weights: one fixed 50,257 × 768 table stored in the file, used twice, once by picking rows (`wte[idx]`) and once
 by multiplying (`h @ W.T`). The `state_dict` lists that one tensor under two names, so the comparison compares the table with itself, and `data_ptr()`,
 the memory address, is the same. Training never made a second copy: both gradients were added into the one table, so the names cannot drift apart.
-不是迴圈：兩個名字指向同一個物件。流經模型的激活值在兩端不同；但 `wte.weight` 和 `lm_head.weight` 是權重，是同一張存在檔案裡的表，用了兩次（挑行、相乘），
-所以比較等於拿這張表和自己比。訓練時兩邊梯度都加進這一張表，永遠不會分開。
+:small[不是迴圈：兩個名字指向同一個物件。流經模型的激活值在兩端不同；但 `wte.weight` 和 `lm_head.weight` 是權重，是同一張存在檔案裡的表，用了兩次（挑行、相乘），]
+:small[所以比較等於拿這張表和自己比。訓練時兩邊梯度都加進這一張表，永遠不會分開。]
 
 **21. The shared table is only the token embedding, not the combined x, right? I follow the start (rows become part of x, attention, feed-forward, loss, backward updates the table). What is the other end?** ([video 1:06:14]({VIDEO}&t=3974s))
 Right: only `wte` is shared; `wpe` is added at the bottom and never shared. The other end is the last layer, `lm_head`, after the 12 blocks and `ln_f`:
@@ -1652,7 +1769,7 @@ logits (B, T, 50,257) -> softmax -> -ln p(target) -> loss
 
 Two corrections: no weight changes during the forward pass (attention and the MLP only transform vectors; weights change in `optimizer.step()` after
 backward), and the loss compares the logits from this last end with the target token, not x. In backward, the gradient reaches the table from both ends.
-共用的只有 `wte`。另一端是最後的 `lm_head`：每個位置的 h（768 個數）與表的每一行做點積，得到 50,257 個分數（logits）。前向傳播不改權重；損失比較的是 logits 與目標 token。
+:small[共用的只有 `wte`。另一端是最後的 `lm_head`：每個位置的 h（768 個數）與表的每一行做點積，得到 50,257 個分數（logits）。前向傳播不改權重；損失比較的是 logits 與目標 token。]
 
 **22. The 2 in (2 · n_layer)^−0.5 is there because each block has two parts, attention and the feed-forward. If an architecture puts another part inside, a CNN layer say, would the number be other than 2?** ([video 1:13:47]({VIDEO}&t=4427s))
 Yes. It counts how many times each block adds into the residual stream, since every addition adds its variance. Three branches per block (attention,
@@ -1660,7 +1777,7 @@ a convolution, an MLP) make N = 3 × 12 = 36 and a scale of 36^−0.5 = 0.167. K
 (measured on 36 random 768-number vectors: 1.28, against 1.05 with the right count). Flag only the layer that writes into the stream (each branch's last
 projection, `NANOGPT_SCALE_INIT`), and count every branch that adds. Such models exist: the 2017 Transformer's decoder adds three times per block, and the
 Conformer speech model puts a convolution module in every block.
-會。這個數數的是每個 block 往殘差流加了幾次。三個分支就是 N = 3 × 12 = 36、縮放 0.167；仍用 24 的話，殘差流會寬約 1.22 倍。只標記寫進殘差流的那一層。
+:small[會。這個數數的是每個 block 往殘差流加了幾次。三個分支就是 N = 3 × 12 = 36、縮放 0.167；仍用 24 的話，殘差流會寬約 1.22 倍。只標記寫進殘差流的那一層。]
 
 **23. After seeing the specs: I shouldn't train the model on Apple's GPU, right? I don't even know what precision it provides.** (the 5 · Optimization tab)
 For a full training run, right: on the study page's M2 Max one pass of 10B tokens would take about 20 days in float32, and with PyTorch 2.1.2 training on
@@ -1669,8 +1786,8 @@ faster (10.9), because the M2's GPU has no Tensor Cores; bfloat16 fails on mps i
 button shows the same for your own device. Use a Mac for writing the model, checking shapes, comparing logits with Hugging Face, the overfit test, short
 runs and sampling, after checking one gradient against the CPU. Train for real on an NVIDIA GPU: Colab's free T4 with float16 and a gradient scaler, or a
 rented A100 or H100 with bfloat16. Apple's own framework, MLX, is built for Apple's GPUs; it was not tested here.
-完整訓練：對，不要用 Mac（20 天，而且 PyTorch 2.1.2 的 mps 梯度有錯）。但精度已實測：float32 可用；float16 可用但不更快（沒有 Tensor Core）；bfloat16 不支援；沒有 TF32。
-Mac 用來寫模型、查形狀、比對 logits、過擬合測試；真正訓練用 NVIDIA GPU。
+:small[完整訓練：對，不要用 Mac（20 天，而且 PyTorch 2.1.2 的 mps 梯度有錯）。但精度已實測：float32 可用；float16 可用但不更快（沒有 Tensor Core）；bfloat16 不支援；沒有 TF32。]
+:small[Mac 用來寫模型、查形狀、比對 logits、過擬合測試；真正訓練用 NVIDIA GPU。]
 """)
     st.markdown("""
 **24. Before speed, precision: does Apple provide FP64? Can I switch the Apple GPU to FP64?** (the 5 · Optimization tab)
@@ -1681,7 +1798,7 @@ gradient comes from one random batch and is noisy far beyond float32's rounding 
 moves it by 6.0e-08); mixed precision keeps float32 where rounding could pile up (weights, gradients, the sums inside matmuls, and on NVIDIA GPUs softmax, LayerNorm and
 the loss; note 25 shows where the CPU and Apple's GPU differ); and
 on the A100 bfloat16 is 16 to 32× faster than float64 and holds four times as many numbers. float64 is for scientific computing and for checking results.
-Apple GPU 不能用 FP64（Metal 沒有 64 位元浮點），CPU 可以但較慢。訓練 GPT 時精度不是首要：批次雜訊遠大於 float32 的捨入，需要精度的地方混合精度仍用 float32。
+:small[Apple GPU 不能用 FP64（Metal 沒有 64 位元浮點），CPU 可以但較慢。訓練 GPT 時精度不是首要：批次雜訊遠大於 float32 的捨入，需要精度的地方混合精度仍用 float32。]
 
 **25. Extend the autocast part: explain each format and the part of PyTorch's documentation Karpathy says is readable; compare other frameworks, Apple's
 especially; and if I have PyTorch code and want to change the format, how, and where?** ([video 1:39:38](https://www.youtube.com/watch?v=l8pRSuU81PU&t=5978s), around 1:42:39; the 5 · Optimization tab)
@@ -1701,7 +1818,7 @@ On that M2 Max, a matmul ran at 11.0 TFLOPS in float32, 11.8 in float16 and 5.6 
 float16 autocast and 851 ms with bfloat16: no speed-up on that M2 Max (memory, which 16 bits may save, was not measured).
 How and where: the code in the Optimization tab (rung 2). Choose bfloat16 + TF32 on an A100 or H100, float16 + a gradient scaler on a V100 or T4, float32 on that M2 Max. Never
 `model.bfloat16()` for training: a step of 6e-4 on a weight of 1.0 rounds back to 1.0 in bfloat16, because its next number below 1.0 is 0.99609375.
-四種格式各有用途；文件重點是只包住前向傳播和損失、不要轉換模型；實測顯示 CPU 和 Apple GPU 把不同運算留在 float32；在那部 M2 Max 上 16 位元沒有更快。
+:small[四種格式各有用途；文件重點是只包住前向傳播和損失、不要轉換模型；實測顯示 CPU 和 Apple GPU 把不同運算留在 float32；在那部 M2 Max 上 16 位元沒有更快。]
 
 **26. Set up a checking mechanism, an observability mechanism, for every step: tokens per second, dt and the loss.** (the 5 · Optimization tab)
 `steplog.py` keeps Karpathy's print line (an honest dt, timed after the GPU finishes, and tok/s = B·T / dt), writes every step to a JSON-lines file and
@@ -1712,7 +1829,7 @@ and so is the wait for the GPU under every way of naming it ("cuda:1", "mps:0").
 matmul rather than a data-sheet peak). Later the line gains the gradient norm and learning rate (Section 3), and validation loss and HellaSwag (also Section 3):
 `log.end(step, loss, norm=norm, lr=lr)`. Then set tokens_per_step to B · T · grad_accum_steps · the number of GPUs, and start the clock after the
 evaluation that runs every 250 steps, or each of those steps is flagged slow.
-`steplog.py` 每步記錄損失、dt、tok/s，並檢查起始損失、NaN、熱身步和慢步；每項檢查都用植入缺陷測試過。
+:small[`steplog.py` 每步記錄損失、dt、tok/s，並檢查起始損失、NaN、熱身步和慢步；每項檢查都用植入缺陷測試過。]
 
 **27. Computers are base 2: should layer widths be powers of 2 (64, 128, 1,024)? Is there research on how many neurons a layer should have?** (the 5 · Optimization tab, rung 5)
 Multiples matter, not powers. The GPU cuts each matrix into tiles, and [NVIDIA's matrix-multiplication guide](https://docs.nvidia.com/deeplearning/performance/dl-performance-matrix-multiplication/index.html)
@@ -1725,7 +1842,7 @@ rounds up to a multiple of 256 (4,096 → 11,008 = 43 × 256): the ratio serves 
 the channels when the image halves, to keep each layer's compute the same; [RegNet](https://arxiv.org/abs/2003.13678) finds good widths follow a quantized linear rule.
 RAM: a computer's memory is a number of chips times the chip size, so totals need not be powers of 2 (the M2 Max came with 32, 64 or 96 GB); what links memory to
 neurons is that it is read in fixed chunks (128-byte cache lines on that M2 Max), and a row of 768 float32 weights is exactly 24 of them.
-要緊的是倍數，不是次方：一個大小含多少個 2 的因數。學習本身不依賴二進位；研究找到的是總大小和比例。
+:small[要緊的是倍數，不是次方：一個大小含多少個 2 的因數。學習本身不依賴二進位；研究找到的是總大小和比例。]
 
 **28. Rename Speed to Optimization; list every example one by one, from no autocast and no compile to both, and from operations written by hand to compiled ones;
 a large part on torch.compile and the memory architecture; FlashAttention 1 and 2; and in every section, what each step added.** (the 5 · Optimization tab)
@@ -1733,6 +1850,6 @@ The tab is now a ladder of six rungs, each with its code, commented, and a butto
 (registers and SRAM on the chip, HBM outside), why GELU or a mask is memory-bound while a matmul is not, and shows the kernel `torch.compile` writes for GELU:
 one load, every step in registers, one store. Rung 4 writes out FlashAttention 1 and 2 (`flash_attention.py`) and counts what each moves. The Train and
 Optimization tabs end with a table of what each step added. `colab/section2.ipynb` runs the same ladder on Colab's GPU, after a one-step check of the architecture.
-分頁改為六級階梯；第 3 級講 GPU 記憶體與 compile 生成的 kernel；第 4 級寫出 FlashAttention 1 和 2；訓練和優化分頁結尾各有一張「加了甚麼」表。
+:small[分頁改為六級階梯；第 3 級講 GPU 記憶體與 compile 生成的 kernel；第 4 級寫出 FlashAttention 1 和 2；訓練和優化分頁結尾各有一張「加了甚麼」表。]
 """)
-    st.markdown("**Section 3 · 第三節** · See 6 · Train like GPT-3 for the training loop. Section 4 results are outlined in Recipe.  \n第六個分頁展示訓練迴圈，第四節的結果見做法分頁。")
+    st.markdown("**Section 3** · See 6 · Train like GPT-3 for the training loop. Section 4 results are outlined in Recipe.  \n第六個分頁展示訓練迴圈，第四節的結果見做法分頁。")

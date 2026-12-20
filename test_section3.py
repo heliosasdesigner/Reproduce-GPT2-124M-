@@ -60,6 +60,25 @@ def check_math():
         raise AssertionError("empty ending accepted")
 
 
+def check_mse_comparison():
+    with torch.random.fork_rng(devices=[]):
+        torch.random.default_generator.manual_seed(1337)
+        full, unscaled, scaled = s.mse_comparison()
+        # Differentiate mean squared error directly, without relying on autograd.
+        torch.random.default_generator.manual_seed(1337)
+        w = torch.nn.Linear(16, 1, bias=False, dtype=torch.float64).weight.detach()
+        x = torch.randn(4, 16, dtype=torch.float64)
+        y = torch.randn(4, 1, dtype=torch.float64)
+    residual = x @ w.T - y
+    expected_loss = residual.square().sum().item() / 4
+    expected_grad = residual.T @ x / 2
+    assert expected_loss > 0 and expected_grad.norm() > 0
+    for (loss, grad), scale in [(full, 1), (unscaled, 4), (scaled, 1)]:
+        assert math.isclose(loss, scale * expected_loss, rel_tol=1e-12)
+        torch.testing.assert_close(grad, scale * expected_grad, rtol=1e-12, atol=1e-12)
+    print("16 MSE gradients match the analytic mean. Without division the loss and gradients are 4x.")
+
+
 def check_accumulation_example():
     runs = s.accumulation_example()["runs"]
     rows = runs["split"]
@@ -114,6 +133,7 @@ def compare_step(rank, world, rendezvous):
 if __name__ == "__main__":
     torch.set_num_threads(1)
     check_math()
+    check_mse_comparison()
     check_accumulation_example()
     demo = s.run_example()
     assert len(demo["rows"]) == 8 and demo["rows"][0]["norm"] > 1
