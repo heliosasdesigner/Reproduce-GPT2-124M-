@@ -6,7 +6,7 @@ Run the parameter counts, weight loading, sampling and first training steps on y
 
 ## What is in it
 
-So far it covers Sections 1 and 2 of the video (0:00 – 2:14:55). Sections 3 and 4 will be added as they are studied: training like GPT-3, and the results.
+The study tabs cover Sections 1–3 (0:00 – 3:43:05). Recipe also outlines the results in Section 4.
 
 | Tab | What you can do |
 |---|---|
@@ -15,13 +15,17 @@ So far it covers Sections 1 and 2 of the video (0:00 – 2:14:55). Sections 3 an
 | 3 · Sample | See the prompt's tokens and the real next-token probabilities, then use top-k sampling from OpenAI's model and from an untrained one. |
 | 4 · Train | Preview batches from tiny Shakespeare. Train with B = 4 and T = 32, compare repeated and fresh batches, and verify the first AdamW update on one attention weight. Check weight tying, initialisation and residual scaling. |
 | 5 · Optimization | Section 2 as a ladder, one change at a time: float32 and honest timing, TF32, bfloat16 autocast, `torch.compile`, flash attention, vocab 50,304. Each rung has its code, commented, and a button that measures its mechanism here. |
-| Study notes | One line per step, in English and Traditional Chinese, your questions, and the shapes Sections 2 to 4 will need. |
+| 6 · Train like GPT-3 | Follow nine topics from AdamW settings and clipping to gradient accumulation, data parallelism and evaluation. Compare cosine, constant, linear and exponential learning rates. Run eight tiny CPU updates and score four invented endings. |
+| Recipe | Follow the steps and checks for all four sections. |
+| Study notes | Review questions and preview the shapes in Section 4. |
 
-Every tab opens with a **Shape** table: each line of the video's code that makes or changes a tensor's shape, with the shape before and after. A wrong reshape often runs without an error, so these are worth checking before you write the code. The table comes from `shapes.json`, which is measured by replaying that code on the real model and checked against the shapes read off the video (104 rows, all four sections).
+The study tabs include **Shape** tables showing each line of the video's code that makes or changes a tensor's shape, with the shape before and after. A wrong reshape often runs without an error, so these are worth checking before you write the code. The table comes from `shapes.json`, which is measured by replaying that code on the real model and checked against the shapes read off the video (105 rows, all four sections).
 
 The **5 · Optimization** tab covers Section 2 as a ladder of six rungs, each keeping the ones before it: the video's A100 times, a number in float32, TF32 (emulated), bfloat16 and float16, and buttons that measure the mechanism behind each rung on your device (honest timing, the kernel `torch.compile` writes for GELU and the bytes it saves, the one-call attention, 50,257 against 50,304). It explains the GPU's memory (registers and SRAM on the chip, HBM outside) and why fusion helps, and writes out FlashAttention 1 and 2 as plain PyTorch loops (`flash_attention.py`, checked against the four-line attention, with a count of every number each version moves; `python flash_attention.py` runs its self-check). It ends with a table of everything Sections 1 and 2 added and why.
 
 The Optimization tab also traces autocast operation by operation on your device (which operations run in 16 bits and which stay float32), shows where each piece of mixed-precision code goes, and trains 10 steps under `steplog.py`, which writes one line per step (loss, dt, tokens/s) to a JSON-lines file and flags a wrong starting loss, a NaN loss (the run stops), the warm-up step and a slow step. Use it in your own loop with `log.start()` and `log.end(step, loss)`; `python steplog.py` runs its self-check.
+
+The **6 · Train like GPT-3** example runs on invented token IDs with a one-block model. Run `python section3.py` to reproduce the trace. Run `python test_section3.py` for the numerical checks and a comparison of one batch against two local Gloo processes. The example uses CPU gradients and makes no estimate of multi-GPU speed or benchmark accuracy.
 
 The **Recipe** tab (`RECIPE.md`) turns all four sections of the video into steps to repeat, on GPT-2 or on another open-weight model, each with how to check it and what usually goes wrong, and ends with Karpathy's checks in one list.
 

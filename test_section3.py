@@ -1,0 +1,105 @@
+"""Section 3 CPU checks, including two local Gloo processes. Run with python test_section3.py."""
+import math
+import tempfile
+from pathlib import Path
+
+import torch
+import torch.distributed as dist
+import torch.multiprocessing as mp
+from torch.nn.parallel import DistributedDataParallel as DDP
+
+import section3 as s
+from gpt2_model import GPT, GPTConfig
+
+
+def check_math():
+    for step, expected in [(0, 6e-4 / 715), (714, 6e-4), (715, 6e-4), (9894, 3.3e-4), (19073, 6e-5), (20000, 6e-5)]:
+        assert math.isclose(s.get_lr(step), expected), step
+    for schedule, middle in [("constant", 6e-4), ("linear", .00033), ("cosine", .00033), ("exponential", math.sqrt(6e-4 * 6e-5))]:
+        assert math.isclose(s.get_lr(0, schedule, warmup=0), 6e-4)
+        assert math.isclose(s.get_lr(9894, schedule), middle)
+        assert math.isclose(s.get_lr(19074, schedule), 6e-4 if schedule == "constant" else 6e-5)
+    assert s.get_lr(5305, "cosine") > s.get_lr(5305, "linear")
+    assert s.get_lr(14483, "cosine") < s.get_lr(14483, "linear")
+    for bad in [dict(schedule="unknown"), dict(warmup=s.STEPS), dict(floor=0)]:
+        try:
+            s.get_lr(0, **bad)
+        except ValueError:
+            continue
+        raise AssertionError(bad)
+    assert [s.accum_steps(b, 1024, w) for b, w in [(16, 1), (16, 8), (64, 8)]] == [32, 4, 1]
+    for bad in [(3, 1024, 1), (0, 1024, 1), (128, 1024, 8)]:
+        try:
+            s.accum_steps(*bad)
+        except ValueError:
+            continue
+        raise AssertionError(bad)
+    for pair, length, result in [((3, 4), 5, (.6, .8)), ((.3, .4), .5, (.3, .4)), ((0, 0), 0, (0, 0))]:
+        old, clipped = s.clip_pair(*pair)
+        assert math.isclose(old, length) and all(abs(x - y) < 1e-6 for x, y in zip(clipped, result))
+    row = s.adam_steps([1., -2.])[-1]
+    assert math.isclose(row["m"], -.11) and math.isclose(row["v"], .2475)
+    with torch.device("meta"):
+        groups = s.groups(GPT(GPTConfig(vocab_size=50304)))
+    assert [(len(g["params"]), g["weight_decay"]) for g in groups] == [(50, 0.1), (98, 0.)]
+    assert sum(p.numel() for p in groups[1]["params"]) == 121344
+    assert len({id(p) for g in groups for p in g["params"]}) == 148
+    assert s.rank_window(1, 2, 2, 4, 1) == (24, 32)
+    # The first prediction is context, the last row includes padding. Only the shifted suffix counts.
+    tokens = torch.tensor([[0, 0, 1, 0], [0, 0, 1, 1]])
+    mask = torch.tensor([[0, 0, 1, 0], [0, 0, 1, 1]])
+    logits = torch.tensor([[[0., 50.], [0., math.log(3)], [0., 0.], [50., 0.]]]).repeat(2, 1, 1)
+    expected = torch.tensor([math.log(4/3), (math.log(4/3) + math.log(2))/2])
+    assert torch.allclose(s.ending_losses(logits, tokens, mask), expected)
+    assert not torch.allclose(s.ending_losses(logits, tokens, torch.ones_like(mask)), expected)
+    try:
+        s.ending_losses(logits, tokens, torch.zeros_like(mask))
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("empty ending accepted")
+
+
+def compare_step(rank, world, rendezvous):
+    if world > 1:
+        torch.set_num_threads(1)
+        dist.init_process_group("gloo", init_method=rendezvous, rank=rank, world_size=world)
+    try:
+        reference, batches, val = s.example()
+        model, _, _ = s.example()
+        assert len(batches) == 4 and len(val) == 2
+        if world > 1:
+            model = DDP(model)
+        optimizer = s.optimizer(model)
+        assert optimizer.param_groups[0]["betas"] == (.9, .95) and optimizer.param_groups[0]["eps"] == 1e-8
+        ref_opt = s.optimizer(reference)
+        x, y = (torch.cat(z) for z in zip(*batches))
+        # Independent route through one large batch, no micro-batch loop.
+        loss = reference(x, y)[1]
+        loss.backward()
+        norm = torch.nn.utils.clip_grad_norm_(reference.parameters(), 1.)
+        for group in ref_opt.param_groups:
+            group["lr"] = 6e-4
+        ref_opt.step()
+        got = s.train_step(model, optimizer, batches[rank::world], 714)
+        assert math.isclose(got["loss"], loss.item(), abs_tol=1e-6)
+        assert math.isclose(got["norm"], norm.item(), abs_tol=1e-5)
+        for p, q in zip(model.parameters(), reference.parameters()):
+            torch.testing.assert_close(p.grad, q.grad, atol=2e-6, rtol=1e-5)
+            torch.testing.assert_close(p, q, atol=2e-6, rtol=1e-5)
+    finally:
+        if world > 1:
+            dist.destroy_process_group()
+
+
+if __name__ == "__main__":
+    torch.set_num_threads(1)
+    check_math()
+    demo = s.run_example()
+    assert len(demo["rows"]) == 8 and demo["rows"][0]["norm"] > 1
+    assert demo["after"] < demo["rows"][0]["validation"] and min(range(4), key=demo["scores"].__getitem__) == 3
+    compare_step(0, 1, None)
+    print("AdamW, clipping, schedule, groups, accumulation, split and masked scoring passed")
+    with tempfile.TemporaryDirectory() as d:
+        mp.spawn(compare_step, args=(2, (Path(d) / "store").as_uri()), nprocs=2)
+    print("Two Gloo ranks match one large CPU batch on loss, pre-clip norm, gradients and updated weights")

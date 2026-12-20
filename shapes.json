@@ -720,202 +720,211 @@
    "where": "Nice numbers: 50,304"
   },
   {
-   "step": "s3",
+   "step": "s3-adamw",
    "t": "2:16:23",
    "code": "GPT-3: block_size = 2048",
    "shape": "(2048, C)",
    "en": "GPT-3's context is twice as long: a bigger position table",
    "zh": "GPT-3 的上下文長一倍：位置表更大",
-   "where": "SECTION 3: hyperpamaters, AdamW, gradient clipping"
+   "where": "What does AdamW remember?"
   },
   {
-   "step": "s3",
+   "step": "s3-clip",
+   "t": "2:17:19",
+   "code": "clip_grad_norm_([w], 1.0)",
+   "shape": "(3C, C) → ()",
+   "en": "gradients keep their shape, the returned pre-clip norm is a scalar",
+   "zh": "梯度形狀不變，回傳裁剪前範數這個純量",
+   "where": "What does a global norm of 1.0 limit?"
+  },
+  {
+   "step": "s3-decay",
    "t": "2:30:14",
    "code": "p.dim() >= 2: decay; p.dim() < 2: no decay",
    "shape": "50 tensors decayed, 98 not (121,344 parameters)",
    "en": "the shape decides: matrices and embeddings get weight decay, biases and LayerNorm do not",
    "zh": "由形狀決定：矩陣和嵌入有 weight decay，bias 和 LayerNorm 沒有",
-   "where": "batch size schedule, weight decay, FusedAdamW, 90ms"
+   "where": "Which weights shrink?"
   },
   {
-   "step": "s3",
+   "step": "s3-accum",
    "t": "2:37:12",
    "code": "grad_accum_steps = total_batch_size // (B * T * ddp_world_size)",
    "shape": "2**19 = 524,288; B 16, T 1,024, 1 GPU → 32",
    "en": "the batch GPT-3 used, built from 32 micro-batches of (16, 1024)",
    "zh": "GPT-3 用的批次，由 32 個 (16, 1024) 小批次組成",
-   "where": "gradient accumulation"
+   "where": "How many backward passes make one step?"
   },
   {
-   "step": "s3",
+   "step": "s3-accum",
    "t": "2:40:02",
    "code": "net(x[i]) for i in range(4)",
    "shape": "(4, 16) → (1)",
    "en": "one example at a time; loss / 4 makes the summed gradients equal the batch's",
    "zh": "一次一個例子；loss / 4 令加總的梯度等於整批的梯度",
-   "where": "gradient accumulation"
+   "where": "How many backward passes make one step?"
   },
   {
-   "step": "s3",
+   "step": "s3-accum",
    "t": "2:44:21",
    "code": "loss = loss / grad_accum_steps; loss_accum += loss.detach()",
    "shape": "() → ()",
    "en": "cross_entropy already averages over B·T; accumulation sums, so divide",
    "zh": "cross_entropy 已對 B·T 取平均；累積是相加，所以要除",
-   "where": "gradient accumulation"
+   "where": "How many backward passes make one step?"
   },
   {
-   "step": "s3",
+   "step": "s3-ddp",
    "t": "2:52:36",
    "code": "DDP: grad_accum_steps with 8 GPUs",
    "shape": "B 16 → 4; B 64 → 1",
    "en": "each GPU does (B, T) per micro-step; 8 of them share the 524,288",
    "zh": "每張 GPU 每個小步做 (B, T)；8 張分擔 524,288",
-   "where": "distributed data parallel (DDP)"
+   "where": "Which tokens belong to each rank?"
   },
   {
-   "step": "s3",
+   "step": "s3-ddp",
    "t": "2:57:32",
    "code": "current_position = B * T * process_rank; += B * T * num_processes",
    "shape": "rank 3 starts at 196,608, every rank moves 524,288",
    "en": "the ranks read interleaved, non-overlapping (B, T) chunks",
    "zh": "各 rank 讀交錯、不重疊的 (B, T) 區塊",
-   "where": "distributed data parallel (DDP)"
+   "where": "Which tokens belong to each rank?"
   },
   {
-   "step": "s3",
+   "step": "s3-data",
    "t": "3:15:46",
    "code": "tokens = [eot] + enc.encode_ordinary(doc) → np.uint16",
    "shape": "(n + 1) uint16",
    "en": "each document starts with <|endoftext|>; ids < 2**16 fit in 2 bytes",
    "zh": "每份文件以 <|endoftext|> 開頭；id 小於 2**16，用 2 個位元組就夠",
-   "where": "datasets used in GPT-2, GPT-3, FineWeb (EDU)"
+   "where": "Where does the next target come from?"
   },
   {
-   "step": "s3",
+   "step": "s3-data",
    "t": "3:17:03",
    "code": "shard_size = int(1e8)",
    "shape": "100,000,000 tokens a shard, 100 shards = 10,000,000,000",
    "en": "the 10B-token sample in fixed-size files; shard 0 is validation",
    "zh": "10B token 的樣本存成固定大小的檔案；第 0 個分片是驗證集",
-   "where": "datasets used in GPT-2, GPT-3, FineWeb (EDU)"
+   "where": "Where does the next target come from?"
   },
   {
-   "step": "s3",
+   "step": "s3-data",
    "t": "3:18:20",
    "code": "torch.tensor(np.load(f), dtype=torch.long)",
    "shape": "(n + 1) int64",
    "en": "the same shape, but long ids, which nn.Embedding needs",
    "zh": "形狀相同，但換成 nn.Embedding 需要的 long id",
-   "where": "datasets used in GPT-2, GPT-3, FineWeb (EDU)"
+   "where": "Where does the next target come from?"
   },
   {
-   "step": "s3",
+   "step": "s3-lr",
    "t": "3:19:14",
    "code": "max_steps, warmup_steps",
    "shape": "19,073 and 715",
    "en": "10B tokens and 375M tokens, in steps of 524,288",
    "zh": "10B 和 375M 個 token，以每步 524,288 計",
-   "where": "datasets used in GPT-2, GPT-3, FineWeb (EDU)"
+   "where": "When does the learning rate peak?"
   },
   {
-   "step": "s3",
+   "step": "s3-eval",
    "t": "3:23:44",
    "code": "val: 20 micro-batches, loss / val_loss_steps",
    "shape": "20 × (B, T) → ()",
    "en": "one validation number from the same 20 batches each time",
    "zh": "每次由同樣 20 個批次得到一個驗證數字",
-   "where": "validation data split, validation loss, sampling revive"
+   "where": "Is the model learning beyond its batch?"
   },
   {
-   "step": "s3",
+   "step": "s3-hella",
    "t": "3:36:04",
    "code": "tokens, mask = render_example(example)",
    "shape": "(4, T)",
    "en": "4 rows: the context, then one ending each, padded to the longest (mask the same shape)",
    "zh": "4 行：上下文加上各自的結尾，補齊到最長的一行（mask 形狀相同）",
-   "where": "evaluation: HellaSwag, starting the run"
+   "where": "HellaSwag · Which ending wins?"
   },
   {
-   "step": "s3",
+   "step": "s3-hella",
    "t": "3:36:42",
    "code": "logits = model(tokens)",
    "shape": "(4, T) → (4, T, V)",
    "en": "the 4 options as one batch",
    "zh": "4 個選項當成一個批次",
-   "where": "evaluation: HellaSwag, starting the run"
+   "where": "HellaSwag · Which ending wins?"
   },
   {
-   "step": "s3",
+   "step": "s3-hella",
    "t": "3:36:42",
    "code": "shift_logits = logits[..., :-1, :].contiguous()",
    "shape": "(4, T, V) → (4, T − 1, V)",
    "en": "the last position predicts nothing we have",
    "zh": "最後一個位置預測的東西不在資料中",
-   "where": "evaluation: HellaSwag, starting the run"
+   "where": "HellaSwag · Which ending wins?"
   },
   {
-   "step": "s3",
+   "step": "s3-hella",
    "t": "3:36:42",
    "code": "shift_tokens = tokens[..., 1:].contiguous()",
    "shape": "(4, T) → (4, T − 1)",
    "en": "each position's answer",
    "zh": "每個位置的答案",
-   "where": "evaluation: HellaSwag, starting the run"
+   "where": "HellaSwag · Which ending wins?"
   },
   {
-   "step": "s3",
+   "step": "s3-hella",
    "t": "3:36:42",
    "code": "shift_logits.view(-1, shift_logits.size(-1))",
    "shape": "(4, T − 1, V) → (4·(T − 1), V)",
    "en": "flattened for cross_entropy, as in training",
    "zh": "與訓練時一樣，攤平給 cross_entropy",
-   "where": "evaluation: HellaSwag, starting the run"
+   "where": "HellaSwag · Which ending wins?"
   },
   {
-   "step": "s3",
+   "step": "s3-hella",
    "t": "3:36:42",
    "code": "F.cross_entropy(…, reduction='none')",
    "shape": "(4·(T − 1), V), (4·(T − 1)) → (4·(T − 1))",
    "en": "one loss per position, not their average",
    "zh": "每個位置一個損失，不取平均",
-   "where": "evaluation: HellaSwag, starting the run"
+   "where": "HellaSwag · Which ending wins?"
   },
   {
-   "step": "s3",
+   "step": "s3-hella",
    "t": "3:36:42",
    "code": "shift_losses.view(tokens.size(0), -1)",
    "shape": "(4·(T − 1)) → (4, T − 1)",
    "en": "back into the 4 rows",
    "zh": "放回 4 行",
-   "where": "evaluation: HellaSwag, starting the run"
+   "where": "HellaSwag · Which ending wins?"
   },
   {
-   "step": "s3",
+   "step": "s3-hella",
    "t": "3:36:42",
    "code": "(shift_losses * shift_mask).sum(dim=1) / shift_mask.sum(dim=1)",
    "shape": "(4, T − 1), (4, T − 1) → (4)",
    "en": "the average loss over each ending's own tokens",
    "zh": "每個結尾自己的 token 上的平均損失",
-   "where": "evaluation: HellaSwag, starting the run"
+   "where": "HellaSwag · Which ending wins?"
   },
   {
-   "step": "s3",
+   "step": "s3-hella",
    "t": "3:36:42",
    "code": "avg_loss.argmin()",
    "shape": "(4) → ()",
    "en": "the ending the model finds most likely",
    "zh": "模型認為最可能的結尾",
-   "where": "evaluation: HellaSwag, starting the run"
+   "where": "HellaSwag · Which ending wins?"
   },
   {
-   "step": "s3",
+   "step": "s3-hella",
    "t": "3:41:15",
    "code": "torch.tensor(num_correct_norm); dist.all_reduce(…, SUM)",
    "shape": "()",
    "en": "a count from every GPU, summed",
    "zh": "每張 GPU 的計數加總",
-   "where": "evaluation: HellaSwag, starting the run"
+   "where": "HellaSwag · Which ending wins?"
   },
   {
    "step": "s4",

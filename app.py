@@ -1,4 +1,4 @@
-"""Let's reproduce GPT-2 (124M), Sections 1 and 2, as a runnable study app.
+"""Let's reproduce GPT-2 (124M), Sections 1–3, as a runnable study app.
 
 Follows Andrej Karpathy's video https://www.youtube.com/watch?v=l8pRSuU81PU and his code https://github.com/karpathy/build-nanogpt.
 Run:  streamlit run app.py
@@ -19,6 +19,7 @@ import torch
 import torch.nn.functional as F
 
 import flash_attention as fa
+import section3 as s3
 from steplog import StepLog
 from gpt2_model import GPT, GPTConfig, SIZES, TRANSPOSED, Block, CausalSelfAttention, MultiHeadAttention, copy_heads, DataLoaderLite, from_pretrained, generate_topk, hf_gpt2, n_params
 
@@ -34,7 +35,7 @@ GPT3_PAPER = "https://arxiv.org/abs/2005.14165"
 GPT3_SMALL = {"params": "125M", "n_layer": 12, "n_embd": 768, "n_head": 12, "batch_tokens": "0.5M", "lr": 6e-4, "n_ctx": 2048}
 OPENAI_NAME = {"gpt2": "124M", "gpt2-medium": "355M", "gpt2-large": "774M", "gpt2-xl": "1558M"}  # openai/gpt-2's download_model.py
 GPT1_VOCAB = 40478  # GPT-1's vocabulary (Hugging Face's openai-gpt config)
-# Read off the video's screen, not measured here: losses on FineWeb-Edu's validation text (3:43:05), one pass of ~10B tokens
+# Read off the video's screen, not measured here: losses on the same validation text (3:43:05), one pass of ~10B tokens
 # The 2017 Transformer (redrawn after Figure 1 of Vaswani et al.) and GPT-2, drawn by the study page's arch_svg.py
 ARCH = {k: (HERE / "diagrams" / f"arch-{k}.svg").read_text() for k in ("2017", "gpt2")}
 FINISH = {"gpt2": 3.2924, "run_10b": 3.0726, "run_40b": 2.9478, "steps": 19_073, "tokens_per_step": 524_288}
@@ -96,7 +97,7 @@ def weights():
 # ---------------------------------------------------------------------------------------------------- sidebar
 with st.sidebar:
     st.markdown("### Reproduce GPT-2 (124M)")
-    st.caption("Sections 1 and 2 of the video (0:00 – 2:14:55). Sections 3 and 4 come as they are studied.")
+    st.caption("Sections 1–3 · 0:00–3:43:05 · 第一至三節 · Section 4 results remain in Recipe.")
     if st.button("Load OpenAI's weights", key="load_btn", disabled=bool(st.session_state.get("load"))):
         st.session_state["load"] = True
     st.caption("Loaded ✓" if st.session_state.get("load") else "Not loaded")
@@ -108,9 +109,9 @@ with st.sidebar:
     st.caption(f"PyTorch {torch.__version__} · auto-detected: `{auto}` · comparisons and sampling run on the CPU")
 
 st.title("Let's reproduce GPT-2 (124M)")
-st.markdown(f"In Sections 1 and 2 of [Karpathy's lecture]({VIDEO}), build GPT-2, sample text, train it and speed up each step. "
+st.markdown(f"In Sections 1–3 of [Karpathy's lecture]({VIDEO}), build GPT-2, sample text, speed up training and check each update. "
             "Run the experiments here and compare your results with the recorded A100 and T4 timings.  \n"
-            "跟著影片第一、二節建出 GPT-2、取樣生成文字、訓練模型，再逐步加速。你可以在這裡執行實驗，和影片的 A100 及 Colab 的 T4 計時紀錄比較。")
+            "跟著影片第一至三節建出 GPT-2、取樣生成文字、加速訓練，並檢查每次更新。你可以在這裡執行實驗，和影片的 A100 及 Colab 的 T4 計時紀錄比較。")
 VALLEY = {"h": [0.02, 4.0], "c": [3.0, 2.0], "w0": [-2.5, -1.0], "steps": 100}  # the study page's examples.json "optim" valley
 
 
@@ -169,7 +170,7 @@ def shape_box(steps, label):
                  column_config={"≈ time": st.column_config.TextColumn(width="small"), "shape": st.column_config.TextColumn(width="large")})
 
 
-t_target, t_model, t_sample, t_train, t_speed, t_recipe, t_notes = st.tabs(["1 · Target", "2 · Model", "3 · Sample", "4 · Train", "5 · Optimization", "Recipe · 做法", "Study notes · 筆記"])
+t_target, t_model, t_sample, t_train, t_speed, t_s3, t_recipe, t_notes = st.tabs(["1 · Target", "2 · Model", "3 · Sample", "4 · Train", "5 · Optimization", "6 · Train like GPT-3", "Recipe · 做法", "Study notes · 筆記"])
 
 # ---------------------------------------------------------------------------------------------------- 1 · Target
 with t_target:
@@ -232,8 +233,8 @@ with t_target:
     one_pass = FINISH["steps"] * FINISH["tokens_per_step"]
     st.markdown("About two minutes in, Karpathy shows the curve to expect: validation loss falling fast, then slowly. That plot's axis "
                 "runs from 2.8 to 3.6 and ends at 2.905; the curve enters at the top only because the axis is cut there. A loss compares "
-                "only on the same text, so the numbers that count are at the end of the video, all on FineWeb-Edu's validation text. "
-                f"Our finish line: below {FINISH['gpt2']}, OpenAI's GPT-2 124M on that text. · 終點線：在 FineWeb-Edu 驗證文字上，損失低於 "
+                "only on the same text, so the numbers that count are at the end of the video, all on the same validation text. "
+                f"Our finish line: below {FINISH['gpt2']}, OpenAI's GPT-2 124M on that text. · 終點線：在相同驗證文字上，損失低於 "
                 f"OpenAI GPT-2 124M 的 {FINISH['gpt2']}。")
     st.dataframe(pd.DataFrame([
         {"model": "untrained, every token equally likely: ln 50257", "validation loss": f"{math.log(50257):.2f}", "source": "computed here"},
@@ -1135,9 +1136,135 @@ model = GPT(GPTConfig(vocab_size=50304))   # 50,304 = 2^7 x 3 x 131. The 47 extr
                    "50,304 = 2⁷ × 3 × 131; the gain in the video comes from the A100's kernels.")
 
     added_so_far(2)
-    st.markdown("**Next: Section 3, the training settings** (2:14:55): AdamW's betas and gradient clipping, the learning-rate schedule, weight decay and fused "
-                "AdamW, gradient accumulation, several GPUs (DDP), FineWeb-Edu, and evaluation with HellaSwag. · 下一節：第三節，訓練設定。")
-    chapter(8095, "SECTION 3: hyperpamaters, AdamW, gradient clipping")
+    st.markdown("Next → **6 · Train like GPT-3** · 下一頁從 AdamW 的超參數開始。")
+
+
+# ---------------------------------------------------------------------------------------------------- 6 · Section 3
+with t_s3:
+    st.header("Section 3 · Train like GPT-3 · 第三節 · 設計訓練迴圈")
+    st.markdown("**Inside one update** · AdamW settings, clipping, learning rate and parameter groups  \n"
+                "**Scale up** · accumulation → distributed data parallel → shards  \n"
+                "**Check the result** · validation → HellaSwag scoring  \n"
+                "先看一次更新，再把小批次合成大批次，最後用保留的例子檢查學習效果。")
+    st.caption("Lecture settings and local CPU experiments are labelled separately. · 影片設定與本機 CPU 實驗分開標示。")
+    shape_box({r["step"] for r in SHAPES if r["step"].startswith("s3-")}, "Section 3 · 第三節")
+
+    st.subheader("01 · AdamW hyperparameters · 超參數")
+    chapter(8095, "AdamW and gradient clipping · 優化器與裁剪")
+    st.markdown("Starting from the first training loop, change the optimizer before changing the model. "
+                "β₁ = 0.9 smooths signed gradients. β₂ = 0.95 smooths their squares. After bias correction, divide the first estimate "
+                "by the square root of the second plus ε = 1e−8. The small ε keeps a zero denominator safe.  \n"
+                "沿用第一節的模型。β₁ 保留梯度方向的歷史，β₂ 保留梯度平方的歷史。修正初期偏差後，以前者除以後者的平方根加 ε，避免除以零。")
+    st.code("opt = torch.optim.AdamW(groups(model), lr=6e-4, betas=(0.9, 0.95), eps=1e-8)", language="python")
+    spike = [.1] * 3 + [2.] + [.1] * 16
+    moments = pd.DataFrame({f"β₂ = {beta}": [r["v"] for r in s3.adam_steps(spike, beta)] for beta in (.95, .999)})
+    moments.index = range(1, len(spike) + 1)
+    st.line_chart(moments, height=200)
+    st.caption("CPU · Raw second moment v after a single spike on update 4. Smaller β₂ reacts faster and forgets faster. "
+               "· 第四次更新出現尖峰。圖中是未修正的二階動量 v，β₂ 較小時反應更快，衰減也更快。")
+
+    st.subheader("02 · Global gradient norm · 全域梯度裁剪")
+    chapter(8239, "Clip after backward · 反向傳播後裁剪")
+    st.markdown("Clip once after all backward calls for this update. All gradients share one scale factor. "
+                "Log the returned norm to see spikes even when clipping is active.  \n"
+                "這次更新所需的梯度全部累積完才裁剪。把所有梯度當成長向量，超過上限才按同一比例縮小。函式傳回裁剪前的長度。")
+    st.code("loss.backward()\nnorm = torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)\nopt.step()", language="python")
+    clip_rows = []
+    for pair in [(3., 4.), (.3, .4)]:
+        length, clipped = s3.clip_pair(*pair)
+        clip_rows.append({"before · 原梯度": str(pair), "returned norm · 回傳值": length,
+                          "after · 裁剪後": str(tuple(round(v, 6) for v in clipped)), "new norm · 新範數": math.hypot(*clipped)})
+    st.dataframe(pd.DataFrame(clip_rows), hide_index=True)
+    st.caption("Two CPU tensors. This caps the gradient norm, not the length of the AdamW update. · 兩個 CPU 張量。裁剪限制梯度長度，AdamW 還會依動量和學習率決定更新量。")
+
+    st.subheader("03 · Warm-up and cosine decay · 熱身與餘弦衰減")
+    chapter(8466, "Learning-rate schedule · 學習率排程")
+    st.markdown(f"The lecture counts optimizer updates. Warm up for {s3.WARMUP:,} updates, then ease from {s3.PEAK:g} to {s3.FLOOR:g}. "
+                f"Index zero uses peak / {s3.WARMUP}. The floor is at the boundary {s3.STEPS:,}, just after the final update index.  \n"
+                "按優化器更新次數計算。第一步就有小幅度更新，熱身後沿餘弦曲線降低學習率。每個參數組都用同一步數。")
+    chapter(8519, "Apply the rate to every group · 逐組設定學習率")
+    schedules = ["cosine", "constant", "linear", "exponential"]
+    middle = (s3.WARMUP + s3.STEPS) // 2
+    points = sorted(set(range(0, s3.STEPS, 64)) | {s3.WARMUP - 1, s3.WARMUP, middle, s3.STEPS})
+    rates = pd.DataFrame({name: [s3.get_lr(i, name) for i in points] for name in schedules}, index=points)
+    rates.index.name = "step"
+    st.line_chart(rates.reset_index(), x="step", y=schedules, height=250)
+    st.caption("Cosine follows the lecture. The three comparisons share the same warm-up. Constant stays at peak, linear removes equal amounts, "
+               "exponential keeps a fixed fraction per update. These curves show rates, not model loss.  \n"
+               "影片採用餘弦衰減。另三條曲線共用相同熱身。固定排程維持峰值，線性每次減去等量，指數每次乘上固定比例。圖中只比較學習率。")
+    sample_rates = rates.loc[[0, s3.WARMUP - 1, middle, s3.STEPS]].reset_index()
+    st.dataframe(sample_rates.style.format({name: "{:.6e}" for name in schedules}), hide_index=True)
+    st.caption("At the midpoint of decay, linear and cosine cross. Their rates differ on either side. · 衰減中點的線性與餘弦學習率相同，中點前後兩者有別。")
+    with st.expander("get_lr · 計算學習率，再交給 AdamW"):
+        st.code(inspect.getsource(s3.get_lr), language="python")
+        st.code("lr = get_lr(step, schedule='cosine')\nfor group in opt.param_groups:\n    group['lr'] = lr\nopt.step()", language="python")
+
+    st.subheader("04 · Batch size, decay and fused AdamW · 批次、權重衰減與融合")
+    chapter(8781, "Optimizer groups · 參數分組")
+    st.markdown("GPT-3 ramps batch size. The reproduction keeps 524,288 tokens per update. Apply weight decay to embeddings and matrices. "
+                "Exclude biases and LayerNorm vectors. On a supported CUDA build the optimizer can fuse operations.  \n"
+                "這次重現固定每步 token 數。矩陣和嵌入表套用 0.1 衰減，偏置及 LayerNorm 向量不衰減。符合條件的 CUDA 可融合更新運算。")
+    with torch.device("meta"):
+        grouped = s3.groups(GPT(GPTConfig(vocab_size=50304)))
+    st.dataframe(pd.DataFrame([{"decay · 衰減": g["weight_decay"], "tensors · 張量": len(g["params"]),
+                                "parameters · 參數": sum(p.numel() for p in g["params"])} for g in grouped]), hide_index=True)
+    st.caption("Shape counts for V = 50,304 with tied weights counted once. No GPU timing here. · 依形狀計數，共用權重只算一次。此處未量測 GPU 時間。")
+    with st.expander("Optimizer source · 查看分組與融合條件"):
+        st.code(inspect.getsource(s3.groups) + "\n" + inspect.getsource(s3.optimizer), language="python")
+
+    st.subheader("05 · Gradient accumulation · 梯度累積")
+    chapter(9249, "Build one large batch · 合成大批次")
+    st.markdown("For equally sized micro-batches, divide each mean loss by the number of micro-steps before backward. "
+                "Clear gradients once at the start and update once at the end.  \n"
+                "等大小的小批次各自已算平均。反向傳播前要再除以累積次數，整輪只清空一次梯度、更新一次權重。")
+    st.code(inspect.getsource(s3.accum_steps), language="python")
+    st.dataframe(pd.DataFrame([dict(B=b, T=1024, ranks=r, micro_steps=s3.accum_steps(b, 1024, r), tokens_per_update=s3.TOTAL)
+                               for b, r in [(16, 1), (16, 8), (64, 8)]]), hide_index=True)
+
+    st.subheader("06 · Distributed data parallel · 分散式資料平行")
+    chapter(10012, "One replica per process · 每個程序一份模型")
+    st.markdown("RANK picks a slice, LOCAL_RANK picks the device, WORLD_SIZE counts processes. Each replica accumulates locally. "
+                "Synchronize on the last backward pass. DDP averages the gradients. Reduce the detached loss separately for reporting.  \n"
+                "各程序從不同位置讀取，先在本機累積。最後一次反向才同步並平均梯度。顯示用的 loss 另行彙總。")
+    st.dataframe(pd.DataFrame([{"rank": rank, "first input start": s3.rank_window(rank, 8, 16, 1024, 0)[0],
+                                "next input start": s3.rank_window(rank, 8, 16, 1024, 1)[0]} for rank in range(8)]), hide_index=True)
+    st.caption("Calculated offsets. The two-process CPU comparison runs in test_section3.py. · 表內是計算出的偏移量。兩程序 CPU 對照在測試檔內執行。")
+    with st.expander("Complete update · 查看一次完整更新"):
+        st.code(inspect.getsource(s3.train_step), language="python")
+
+    st.subheader("07 · Token shards · 分片讀取")
+    chapter(11421, "From documents to batches · 從文件到批次")
+    st.markdown("Insert a boundary before each document, check that IDs fit in uint16 before storage, then read batches as long indices. "
+                "Reserve the first shard for validation and move all ranks to the next shard together.  \n"
+                "文件前加上邊界記號，確認編號能存入 uint16。讀取時轉成 long，保留第一個分片做驗證。所有程序應同時換片。")
+    with st.expander("Synthetic IDs and split · 人造編號與切分"):
+        st.code(inspect.getsource(s3.example), language="python")
+
+    st.subheader("08 · Validation, sampling and checkpoints · 驗證、取樣與檢查點")
+    chapter(12190, "Evaluate on held-out examples · 用保留樣本評估")
+    st.markdown("Use eval mode and no gradients on the same held-out batches. Give sampling its own random generator. "
+                "A restart also needs the optimizer, step, RNG states and each loader position alongside the model and configuration.  \n"
+                "驗證時停用梯度並固定批次，取樣使用獨立的亂數產生器。若要接續訓練，除了模型與設定，還要保存優化器、步數、亂數狀態與各載入器位置。")
+    st.caption("Local check · 1 block, 8 invented IDs, 4 equal micro-batches per update, 2 held-out batches. No checkpoint is written. "
+               "· 本機小實驗只用一個區塊、八個人造 ID，每次更新累積四個小批次，另留兩批驗證，不寫入檢查點。")
+    demo = s3.run_example() if st.button("Run 8 CPU updates and score 4 endings · 執行八步並評分", key="s3_run") else None
+    if demo:
+        history = pd.DataFrame(demo["rows"])
+        st.line_chart(history, x="step", y=["loss", "validation"], height=210)
+        st.dataframe(history, hide_index=True)
+        st.caption(f"Before each update · 更新前讀值　|　final validation · 最後驗證 {demo['after']:.6f}　|　sample ID · 取樣 {demo['sample']}")
+    st.subheader("09 · HellaSwag scoring · 結尾評分")
+    chapter(12503, "Score continuations, then launch · 評估後才開始長訓練")
+    st.markdown("Shift the targets and mask together. Sum cross-entropy only on each ending, divide by its token count and pick the smallest mean. "
+                "Across ranks add correct and total counts before dividing.  \n"
+                "答案和遮罩一起平移。只計結尾 token 的平均交叉熵，選最低者。跨程序先加總答對題數及總題數，再求準確率。")
+    st.code(inspect.getsource(s3.ending_losses), language="python")
+    if demo:
+        st.dataframe(pd.DataFrame({"option": list("ABCD"), "ending IDs": [str(e) for e in demo["endings"]],
+                                   "ending NLL": demo["scores"]}), hide_index=True)
+        st.caption(f"Lowest mean loss · 平均損失最低的選項 {'ABCD'[demo['scores'].index(min(demo['scores']))]}")
+    st.caption("Step 08 runs this scoring rule on invented endings. No benchmark accuracy or long run is claimed. "
+               "· 第八步以人造結尾驗算評分規則。尚未量測正式準確率或執行長訓練。")
 
 # ---------------------------------------------------------------------------------------------------- Recipe
 with t_recipe:  # the whole video as steps to repeat, each with its check; written by the study page's build_recipe.py
@@ -1145,8 +1272,8 @@ with t_recipe:  # the whole video as steps to repeat, each with its check; writt
 
 # ---------------------------------------------------------------------------------------------------- Study notes
 with t_notes:
-    st.subheader("Study notes · 學習筆記 (Section 1)")
-    shape_box({"s3", "s4"}, "Sections 3 and 4, not yet in this app · 第三、四節，本 app 尚未涵蓋")
+    st.subheader("Study notes · 學習筆記")
+    shape_box({"s4"}, "Section 4 preview · 第四節預覽")
     st.markdown("""
 | Step | Note | 筆記 |
 |---|---|---|
@@ -1395,7 +1522,7 @@ checks it: init (step 0's loss more than 1 away from ln 50,257 = 10.82), nonfini
 left out of the median) and slow (more than 2 × the median of the run's earlier steps). Each check is tested in the file's self-check by planting its defect,
 and so is the wait for the GPU under every way of naming it ("cuda:1", "mps:0"). On the study page's M2 Max the full model ran 7,056 tokens/s in float32;
 6 × 124,439,808 × 7,056 ≈ 5.3 TFLOP/s, about 48% of what that GPU's plain matmul reaches: a simplified MFU (6 × parameters only, against the measured
-matmul rather than a data-sheet peak). Later the line gains the gradient norm and learning rate (Section 3), and validation loss and HellaSwag (Section 4):
+matmul rather than a data-sheet peak). Later the line gains the gradient norm and learning rate (Section 3), and validation loss and HellaSwag (also Section 3):
 `log.end(step, loss, norm=norm, lr=lr)`. Then set tokens_per_step to B · T · grad_accum_steps · the number of GPUs, and start the clock after the
 evaluation that runs every 250 steps, or each of those steps is flagged slow.
 `steplog.py` 每步記錄損失、dt、tok/s，並檢查起始損失、NaN、熱身步和慢步；每項檢查都用植入缺陷測試過。
@@ -1421,4 +1548,4 @@ one load, every step in registers, one store. Rung 4 writes out FlashAttention 1
 Optimization tabs end with a table of what each step added. `colab/section2.ipynb` runs the same ladder on Colab's GPU, after a one-step check of the architecture.
 分頁改為六級階梯；第 3 級講 GPU 記憶體與 compile 生成的 kernel；第 4 級寫出 FlashAttention 1 和 2；訓練和優化分頁結尾各有一張「加了甚麼」表。
 """)
-    st.markdown("**Not yet covered in the tabs · 分頁尚未涵蓋**: Section 3 (training like GPT-3) and Section 4 (results); the Recipe tab already lists their steps and checks.")
+    st.markdown("**Section 3 · 第三節** · See 6 · Train like GPT-3 for the training loop. Section 4 results are outlined in Recipe.  \n第六個分頁展示訓練迴圈，第四節的結果見做法分頁。")

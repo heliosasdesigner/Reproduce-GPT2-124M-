@@ -43,9 +43,9 @@ assert not re.search(r"^\s*(from|import) transformers", (here / "app.py").read_t
 
 at = AppTest.from_file("app.py", default_timeout=900).run()
 assert not at.exception, at.exception
-assert [t.label for t in at.tabs] == ["1 · Target", "2 · Model", "3 · Sample", "4 · Train", "5 · Optimization", "Recipe · 做法", "Study notes · 筆記"]
+assert [t.label for t in at.tabs] == ["1 · Target", "2 · Model", "3 · Sample", "4 · Train", "5 · Optimization", "6 · Train like GPT-3", "Recipe · 做法", "Study notes · 筆記"]
 intro = next(m.value for m in at.markdown if "Karpathy's lecture" in m.value)
-assert all(s in intro for s in ("Sections 1 and 2", "第一、二節", "A100", "T4")), intro
+assert all(s in intro for s in ("Sections 1–3", "第一至三節", "A100", "T4")), intro
 assert any("Overfit one batch" in m.value and "Karpathy's checks, in one list" in m.value for m in at.markdown), "the Recipe tab is empty"
 # The paper's Table 2: counted with GPT-1's vocabulary, each size rounds to the printed number; the true count does not (control)
 paper = next(d.value for d in at.dataframe if "paper, Table 2" in d.value.columns)
@@ -76,8 +76,25 @@ assert "largest difference 0.0e+00" in cap, cap
 want = sorted(r["code"] + r["shape"] for r in json.loads((here / "shapes.json").read_text())["rows"])
 boxes = [d.value for d in at.dataframe if "shape" in d.value.columns and "code" in d.value.columns]
 got = sorted(c + s for b in boxes for c, s in zip(b["code"], b["shape"]))
-assert len(boxes) == 6 and got == want, (len(boxes), len(got), len(want))
+assert len(boxes) == 7 and got == want, (len(boxes), len(got), len(want))
 assert "(B, T, C) → (B, T, 3C)" in set(boxes[1]["shape"]), "the Model tab's box has no c_attn row"
+# Section 3 has one live proof per topic. The CPU example runs only on request.
+third = at.tabs[5]
+assert len(third.subheader) == 9 and "AdamW" in third.subheader[0].value and "HellaSwag" in third.subheader[-1].value
+assert all(any(f"&t={t}s" in c.value for c in third.caption) for t in [8095, 8239, 8466, 8519, 8781, 9249, 10012, 11421, 12190, 12503])
+assert set(boxes[5]["where"]) == {r["where"] for r in json.loads((here / "shapes.json").read_text())["rows"] if r["step"].startswith("s3-")}
+assert set(boxes[6]["where"]).isdisjoint(boxes[5]["where"])
+schedule = next(d.value for d in third.dataframe if "exponential" in d.value)
+assert list(schedule.step) == [0, 714, 9894, 19073]
+assert math.isclose(schedule.cosine.iloc[2], .00033) and math.isclose(schedule.linear.iloc[2], .00033)
+assert math.isclose(schedule.exponential.iloc[2], math.sqrt(.0006 * .00006)) and schedule.constant.iloc[-1] == .0006
+assert not any("Not yet covered in the tabs" in m.value for m in at.tabs[7].markdown)
+at.button(key="s3_run").click().run()
+assert not at.exception, at.exception
+history = next(d.value for d in at.tabs[5].dataframe if "validation" in d.value)
+assert len(history) == 8 and history["norm"][0] > 1 and history["validation"].iloc[-1] < history["validation"][0]
+scores = next(d.value for d in at.tabs[5].dataframe if "ending NLL" in d.value)
+assert len(scores) == 4 and scores["ending NLL"].idxmin() == 3
 # SGD, Adam, AdamW (torch.optim's own): with wd 0.1 Adam ends near the L2 minimum h·c/(h + wd); AdamW does not (control); with wd 0 they are equal
 def opt_end():
     d = next(d.value for d in at.dataframe if "m (exp_avg)" in d.value.columns)
