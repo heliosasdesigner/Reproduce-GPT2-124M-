@@ -42,6 +42,18 @@ streamlit run app.py
 
 Or run the same steps on Colab's GPU, cell by cell as in the video: open [`colab/section1.ipynb`](https://colab.research.google.com/github/heliosasdesigner/Reproduce-GPT2-124M-/blob/main/colab/section1.ipynb) in Colab, choose Runtime → Change runtime type → T4 GPU, and run the cells from the top. No Hugging Face sign-in is needed. For Section 2, [`colab/section2.ipynb`](https://colab.research.google.com/github/heliosasdesigner/Reproduce-GPT2-124M-/blob/main/colab/section2.ipynb) first checks the architecture with one autocast step from random weights, then trains under autocast, runs the six rungs of the ladder on the GPU, prints the kernel `torch.compile` writes, and compares the four-line attention with the fused call.
 
+### One distributed update
+
+From the repository folder, run each command separately in the app's Python environment.
+
+```bash
+python ddp_demo.py
+torchrun --master-addr=127.0.0.1 --nproc-per-node=1 ddp_demo.py
+torchrun --master-addr=127.0.0.1 --nproc-per-node=2 ddp_demo.py
+```
+
+The demo uses 256 synthetic targets. Rank 0 prints the result in every run. Each worker prints its own device, first offset and backward count. CPU workers use Gloo. On CUDA, use one visible GPU per worker with NCCL. To run the two-worker CPU example on a machine with a single GPU, prefix the command with `CUDA_VISIBLE_DEVICES=""` in a POSIX shell. No weights or data are downloaded.
+
 Check the app, from the repository folder:
 
 ```bash

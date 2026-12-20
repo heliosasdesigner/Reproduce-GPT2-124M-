@@ -104,7 +104,7 @@ assert "(B, T, C) → (B, T, 3C)" in set(boxes[1]["shape"]), "the Model tab's bo
 # Section 3 has one live proof per topic. The CPU example runs only on request.
 third = at.tabs[5]
 assert len(third.subheader) == 9 and "AdamW" in third.subheader[0].value and "HellaSwag" in third.subheader[-1].value
-assert all(any(f"&t={t}s" in c.value for c in third.caption) for t in [8095, 8239, 8466, 8519, 8781, 9249, 9602, 10012, 11421, 12190, 12503])
+assert all(any(f"&t={t}s" in c.value for c in third.caption) for t in [8095, 8239, 8466, 8519, 8781, 9249, 9602, 10012, 10120, 10219, 10356, 10499, 10652, 10792, 10865, 10948, 10982, 11133, 11230, 11247, 11303, 11341, 11421, 12190, 12503])
 assert set(boxes[5]["where"]) == {r["where"] for r in json.loads((here / "shapes.json").read_text())["rows"] if r["step"].startswith("s3-")}
 assert set(boxes[6]["where"]).isdisjoint(boxes[5]["where"])
 schedule = next(d.value for d in third.dataframe if "exponential" in d.value)
@@ -132,6 +132,30 @@ for divisor, row in [(True, 2), (False, 1)]:
         assert len(numbers) == 2
         for value, col in zip(numbers, ["Logged loss", "Gradient norm"]):
             assert math.isclose(value, toy[col].iloc[index], abs_tol=1e-12)
+# Require the actual diagrams and connections, including the two possible loader outputs.
+details = [ET.fromstring(m.value) for m in third.markdown if m.value.startswith('<svg class="ddp-detail"')]
+assert [svg.get("data-step") for svg in details] == [
+    "launch", "passes", "split", "shift", "gradients", "sync", "report", "boundary"]
+for svg, edges in zip(details, (4, 0, 4, 8, 4, 6, 3, 2)):
+    assert svg.get("role") == "img" and svg.get("aria-label") and svg.findall("rect")
+    assert len(svg.findall("path[@transform]")) == edges
+labels = [[t.text for t in svg.findall("text")] for svg in details]
+assert [int(r.get("width")) for r in details[1].findall("rect")] == [256, 128, 32]
+assert [s for s in labels[2] if "–" in s] == ["0–7", "8–15", "0–7", "8–15", "0–7", "16–23", "8–15", "24–31"]
+assert [int(s) for s in labels[3] if s.isdigit()] == list(range(8)) + list(range(1, 9))
+assert labels[4].count("g = 4") == 2 and labels[5].count("sync") == 5 and labels[5].count("local") == 3
+assert "R0 · log 2" in labels[6] and "reset" in labels[7]
+# Show the real launcher, and keep rank 0 visible in both single and distributed cases.
+launch = next(c.value for c in third.code if "dist.init_process_group" in c.value)
+assert launch in (here / "ddp_demo.py").read_text()
+assert all(t in launch for t in ['"RANK" in os.environ', 'master_process = rank == 0', 'torch.cuda.set_device(local_rank)',
+                                'model = DDP(', 'dist.destroy_process_group()'])
+assert any("torchrun --master-addr=127.0.0.1 --nproc-per-node=2 ddp_demo.py" in c.value for c in third.code)
+launches = next(d.value for d in third.dataframe if "LOCAL_RANK" in d.value.columns)
+assert launches["RANK"].tolist() == [0, 0, 0, 3] and launches["WORLD_SIZE"].tolist() == [1, 1, 8, 8]
+assert launches["DDP"].tolist() == ["Off", "On", "On", "On"]
+assert launches["Prints the result"].tolist() == ["Yes", "Yes", "Yes", "No"]
+assert any("model.no_sync()" in c.value and "dist.all_reduce(total" in c.value for c in third.code)
 micro = next(d.value for d in third.dataframe if "stage" in d.value and "steps" in d.value)
 assert micro["steps"].tolist() == [0] * 6 + [1, 1]
 assert micro["grad"].iloc[1:5].tolist() == [.5, 0., 1.5, 1.25]

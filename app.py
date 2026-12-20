@@ -9,6 +9,7 @@ import inspect
 import json
 import math
 import pathlib
+import textwrap
 import time
 import urllib.request
 
@@ -18,6 +19,7 @@ import streamlit as st
 import torch
 import torch.nn.functional as F
 
+import ddp_demo
 import flash_attention as fa
 import section3 as s3
 from steplog import StepLog
@@ -252,6 +254,108 @@ def gradient_plot(runs):
     return (bars + reference + line + labels).properties(height=220)
 
 
+def ddp_detail(step):
+    """Small examples for one part of the DDP loop at a time."""
+    a, b, warn = "#139e92", "#8988da", "#d99232"
+    parts = []
+
+    def label(x, y, value):
+        parts.append(f'<text x="{x}" y="{y+5}" fill="currentColor">{value}</text>')
+
+    def box(x, y, w, value, color):
+        parts.append(f'<rect x="{x-w//2}" y="{y-15}" width="{w}" height="30" rx="6" '
+                     f'fill="{color}" fill-opacity=".14" stroke="{color}" stroke-width="1.6"/>')
+        if value is not None:
+            label(x, y, value)
+
+    def arrow(d, x, y, color, angle=0):
+        parts.append(f'<path d="{d}" stroke="{color}" stroke-width="2" fill="none"/>'
+                     f'<path d="M0 0L-8 -4V4Z" fill="{color}" transform="translate({x} {y}) rotate({angle})"/>')
+
+    if step == "launch":
+        h, desc = 100, "One torchrun launch starts two workers on two local GPUs."
+        box(62, 50, 110, "torchrun", a)
+        for r, color in enumerate([a, b]):
+            y = 26+48*r
+            arrow(f"M117 50H137V{y}H159", 159, y, color)
+            box(216, y, 112, f"rank {r}", color)
+            arrow(f"M272 {y}H319", 319, y, color)
+            box(377, y, 114, f"cuda:{r}", color)
+    elif step == "passes":
+        h, desc = 126, "At fixed global batch size, each worker runs fewer backward passes as the group grows."
+        for i, world in enumerate([1, 2, 8]):
+            y = 22+i*41
+            k = s3.accum_steps(16, 1024, world)
+            label(47, y, "1 worker" if world == 1 else f"{world} workers")
+            box(100+4*k, y, 8*k, None, a)
+            label(133+8*k, y, f"×{k}")
+    elif step == "split":
+        h, desc = 246, "Two ranks read identical inputs without partitioning. With a stride of 16, each covers different positions."
+        for i, title in enumerate(["Same loader twice · 16 unique inputs", "Split by rank · 32 unique inputs"]):
+            label(220, 16+124*i, title)
+            for r in range(2):
+                y = 52+39*r+124*i
+                color = [a, b][r] if i else warn
+                label(43, y, f"rank {r}")
+                for micro in range(2):
+                    start, end = s3.rank_window(r if i else 0, 1+i, 1, 8, micro)
+                    box(146+218*micro, y, 124, f"{start}–{end-1}", color)
+                arrow(f"M208 {y}H301", 301, y, color)
+    elif step == "shift":
+        h, desc = 100, "Each input predicts the next token. Position 8 supplies the last target for rank 0."
+        for row, name in enumerate(["x", "y"]):
+            label(18, 22+56*row, name)
+            for j in range(8):
+                x = 58+44*j
+                box(x+44*row, 22+56*row, 38, j+row, b if j+row == 8 else a)
+                if row:
+                    arrow(f"M{x} 37L{x+44} 63", x+44, 63, a, 31)
+    elif step in ("gradients", "report"):
+        log = step == "report"
+        h = 108
+        desc = ("Both ranks reduce their detached losses. Rank 0 prints the mean." if log else
+                "Before clipping, gradients 2 and 6 average to 4 on both replicas.")
+        for r, color in enumerate([a, b]):
+            y = 26+56*r
+            value = f"loss {1+2*r}" if log else f"g = {2+4*r}"
+            box(67, y, 124, f"R{r} · {value}", color)
+            arrow(f"M129 {y}H145V54H167", 167, 54, color)
+            if not log:
+                arrow(f"M273 54H300V{y}H326", 326, y, a)
+                box(380, y, 106, "g = 4", a)
+        box(220, 54, 106, "sum ÷ 2" if log else "mean", a)
+        if log:
+            arrow("M273 54H310", 310, 54, a)
+            box(373, 54, 124, "R0 · log 2", a)
+    elif step == "sync":
+        h, desc = 124, "Four backward passes. Synchronize every time or only on the last pass."
+        for i, name in enumerate(["Default", "Deferred"]):
+            y = 54+46*i
+            label(43, y, name)
+            for j in range(4):
+                x = 124+92*j
+                sync = i == 0 or j == 3
+                if not i:
+                    label(x, 16, j+1)
+                if j:
+                    arrow(f"M{x-57} {y}H{x-35}", x-35, y, a)
+                box(x, y, 70, "sync" if sync else "local", b if sync else a)
+    elif step == "boundary":
+        h, desc = 112, "Two ranks need a full 16-input round and one extra target. A short tail triggers a shared reset."
+        box(104, 27, 192, "R0 · 0–7", a)
+        box(304, 27, 192, "R1 · 8–15", b)
+        box(422, 27, 32, "16", b)
+        arrow("M422 42V83H349", 349, 83, warn, 180)
+        box(259, 83, 178, "short tail", warn)
+        arrow("M170 83H140", 140, 83, warn, 180)
+        box(75, 83, 128, "reset", a)
+    else:
+        raise ValueError(step)
+    st.markdown(f'<svg class="ddp-detail" data-step="{step}" role="img" aria-label="{desc}" viewBox="0 0 440 {h}" '
+                'style="display:block;width:100%;max-width:580px;margin:auto" text-anchor="middle" font-size="16" '
+                'font-weight="550">' + "".join(parts) + '</svg>', unsafe_allow_html=True)
+
+
 def training_loop(version):
     """Trace one attempted update, including the micro-batch loop when present."""
     repeats = version in ("accum", "ddp")
@@ -264,7 +368,7 @@ def training_loop(version):
     elif version != "train":
         prepare, update = "clip → set LR", "w, m, v · decay"
         if repeats:
-            forward, backward = f"loss ÷ {k}", ".grad += g"
+            forward, backward = f"loss ÷ {k}", "sync on last pass" if version == "ddp" else ".grad += g"
     labels = [("Clear · 清空", 1, "zero_grad"), ("Forward · 前向", k, forward),
               ("Backward · 反向", k, backward), ("Prepare · 準備", 1, prepare), ("AdamW · 更新", 1, update)]
     st.markdown('<div class="training-loop" style="container-type:inline-size;width:100%">'
@@ -1472,15 +1576,134 @@ torch.testing.assert_close(grad_b, grad_a)""", language="python")
     st.subheader("06 · Distributed data parallel")
     st.caption("分散式資料平行")
     chapter(10012, "One replica per process · 每個程序一份模型")
+    st.markdown("**Rank 0 can be one of eight workers.** In this script, `RANK` being present selects DDP. "
+                "`rank == 0` selects the worker that reports the result. `WORLD_SIZE` counts all workers. "
+                "With one worker per GPU, eight workers use eight GPUs.")
+    st.caption("這份程式用 RANK 環境變數判斷是否啟用 DDP。rank 0 是負責輸出結果的程序。"
+               "WORLD_SIZE 計算所有程序，採用一個程序配一張 GPU 時，八個程序才對應八張卡。")
     training_loop("ddp")
-    st.markdown("RANK picks a slice, LOCAL_RANK picks the device, WORLD_SIZE counts processes. Each replica accumulates locally. "
-                "Synchronize on the last backward pass. DDP averages the gradients. Reduce the detached loss separately for reporting.")
-    st.caption("各程序從不同位置讀取，先在本機累積。最後一次反向才同步並平均梯度。顯示用的 loss 另行彙總。")
+    st.markdown("### A · Start one process per GPU")
+    chapter(10120, "How torchrun assigns ranks · 啟動與程序編號")
+    ddp_detail("launch")
+    chapter(10219, "Choose the local device · 選擇這台主機上的裝置")
+    st.markdown("On a single host with two GPUs, each process picks its device with `LOCAL_RANK`. "
+                "`RANK` is global. On a second host with four GPUs per host, global rank 4 can use local GPU 0.")
+    st.caption("圖中是一台主機配兩張卡。LOCAL_RANK 用來選本機裝置，RANK 用來分資料。"
+               "若有兩台主機各四張卡，第二台的 rank 4 可以用當地的 GPU 0。")
+    st.dataframe(pd.DataFrame([
+        ("Python", 0, 0, 1, "Off", "Yes"),
+        ("torchrun · 1 worker", 0, 0, 1, "On", "Yes"),
+        ("torchrun · 8 workers", 0, 0, 8, "On", "Yes"),
+        ("Same run · worker 3", 3, 3, 8, "On", "No"),
+    ], columns=["One host", "RANK", "LOCAL_RANK", "WORLD_SIZE", "DDP", "Prints the result"]), hide_index=True)
+    st.markdown("Plain Python uses the defaults in this script. The last two rows show different workers in the same run.")
+    st.caption("最後兩列屬於同一次訓練。所有程序都做反向傳播與權重更新。單獨執行 Python 時，程式也會把 rank 預設為 0。")
+    st.markdown("### B · Keep the global batch fixed")
+    chapter(10356, "Backward passes per worker · 每個程序要做幾輪反向傳播")
+    ddp_detail("passes")
+    st.markdown("Each bar counts backward passes **per worker**. Divide 524,288 targets by 16 × 1,024 targets per pass "
+                "and by the number of workers. Eight workers each do four passes, then each updates once.")
+    st.caption("固定每次更新的 token 總數。程序由一個增加到八個，每個程序的反向輪數從 32 降至 4。"
+               "這張圖只計次數，實際速度還要量通訊時間。")
+    st.code(inspect.getsource(s3.accum_steps), language="python")
+    st.markdown("**Launch from the repository folder.** Each command runs one update of a tiny GPT. "
+                "Use the Python environment where you installed the app.")
+    st.caption("在專案資料夾內，用執行 Streamlit 的 Python 環境啟動。每行各跑一次小模型更新，不需要下載權重。")
+    chapter(10499, "Start workers from the terminal · 從終端機啟動")
+    st.code("""python ddp_demo.py
+torchrun --master-addr=127.0.0.1 --nproc-per-node=1 ddp_demo.py
+torchrun --master-addr=127.0.0.1 --nproc-per-node=2 ddp_demo.py
+torchrun --master-addr=127.0.0.1 --nproc-per-node=8 ddp_demo.py""", language="bash")
+    st.markdown("The lecture uses `torchrun --standalone --nproc-per-node=8` on one host. "
+                "Our local commands specify loopback for the rendezvous. On a CPU they use Gloo. "
+                "On CUDA, give each worker a distinct visible GPU and use NCCL.")
+    st.caption("影片在一台主機啟動八個程序。本機指令讓程序透過回環位址會合。CPU 使用 Gloo，"
+               "CUDA 使用 NCCL，每個程序需有一張獨立可見的 GPU。")
+    with st.expander("Launch and cleanup · :small[從啟動到釋放程序群組]"):
+        st.code(inspect.getsource(ddp_demo.main), language="python")
+
+    st.markdown("### C · Split the stream before training")
+    chapter(10652, "Give each worker a different slice · 分配不同的資料區段")
+    st.markdown("**Two workers, two rounds.** Each box shows eight input positions in the terminal demo. "
+                "Read each row from left to right. Without a split, both workers compute the same examples.")
+    st.caption("每列是一個程序，左邊是第一輪，右邊是第二輪。數字是資料中的位置。上圖兩個程序讀到一樣的資料，下圖才把工作分開。")
+    ddp_detail("split")
+    st.markdown("Start at `rank × B × T`. Advance by `world_size × B × T` each round. "
+                "If you only change the start, rank 0 catches up to rank 1’s first slice in round two.")
+    st.caption("兩個程序各讀 8 個位置，起點相差 8，每輪要跳 16。若只改起點，rank 0 第二輪就會重讀 rank 1 第一輪的資料。")
+    st.code(inspect.getsource(s3.rank_window), language="python")
+    st.markdown("### D · Why read one extra token?")
+    st.caption("為甚麼要多讀一個 token？")
+    ddp_detail("shift")
+    st.markdown("Rank 0 predicts position 8 from position 7. Rank 1 uses position 8 as its first input to predict 9. "
+                "Sharing the boundary token still gives each worker different prediction targets.")
+    st.caption("箭頭由輸入 x 指向答案 y。位置 8 同時是 rank 0 的最後一個答案和 rank 1 的第一個輸入，兩邊預測的目標各不相同。")
+    st.markdown("The demo uses 32 groups of eight targets, 256 in total. With two workers, each processes 16 groups.")
+    st.caption("終端機縮小範例只有 256 個目標。下表換回影片的設定。")
+    with st.expander("Demo inputs · :small[小實驗的資料分配]"):
+        st.code(inspect.getsource(ddp_demo.local_batches), language="python")
+    st.markdown("**Lecture offsets** · B = 16, T = 1,024, 8 workers")
     st.dataframe(pd.DataFrame([{"rank": rank, "first input start": s3.rank_window(rank, 8, 16, 1024, 0)[0],
                                 "next input start": s3.rank_window(rank, 8, 16, 1024, 1)[0]} for rank in range(8)]), hide_index=True)
-    st.caption("Calculated offsets. The two-process CPU comparison runs in test_section3.py. · 表內是計算出的偏移量。兩程序 CPU 對照在測試檔內執行。")
+    st.caption("表內為影片設定下的 token 起點。")
+    st.markdown("### E · Average gradients on every replica")
+    chapter(10792, "Wrap the model · 用 DDP 包裝模型")
+    st.code("""model = model.to(device)
+if ddp:
+    model = DDP(model, device_ids=[local_rank] if cuda else None)""", language="python")
+    chapter(10865, "Follow one gradient through all-reduce · 追蹤一個梯度")
+    ddp_detail("gradients")
+    st.markdown("Suppose one weight has local gradients 2 and 6 after equal amounts of work. "
+                "During synchronized backward, DDP gives both replicas 4 **before clipping**. "
+                "Every worker clips the full gradient vector and runs AdamW on its own copy.")
+    st.caption("假設兩邊樣本數相同，某個權重的本地梯度是 2 和 6。同步反向傳播後，兩份模型都得到 4。"
+               "各自再做全域梯度裁剪和一次更新。")
+    st.markdown("### F · Decide when to synchronize")
+    chapter(10948, "Compare two schedules · 比較兩種同步時機")
+    ddp_detail("sync")
+    st.markdown("Each column is a backward pass. Default DDP synchronizes gradients on every pass. "
+                "For four equal micro-batches, divide each loss by four and call backward immediately. "
+                "Defer gradient communication for the first three passes. The fourth includes all four contributions.")
+    st.caption("上排每輪都同步。下排前三輪只累積本地梯度，最後一輪一起平均。每格代表一次反向傳播，"
+               "一次同步可能分成多批通訊。DDP 已跨程序取平均，這裡只除以本地輪數。")
+    chapter(10982, "Keep forward and backward together · 前向和反向要在同一個區塊")
+    st.markdown("The lecture toggles `require_backward_grad_sync`. The demo uses the public "
+                "[no_sync()](https://docs.pytorch.org/docs/stable/generated/torch.nn.parallel.DistributedDataParallel.html#torch.nn.parallel.DistributedDataParallel.no_sync) "
+                "context around **both** operations. Only a detached loss goes into the running total.")
+    st.caption("影片直接切換同步旗標。範例用 no_sync() 包住前向和反向，最後一輪才離開。記錄 loss 的副本會先 detach。")
+    update = inspect.getsource(s3.train_step)
+    st.code(textwrap.dedent(update[update.index("    for i,"):update.index("    if distributed:")]), language="python")
+
+    st.markdown("### G · What should rank 0 print?")
+    chapter(11133, "Average the detached loss · 另外平均顯示用的損失")
+    ddp_detail("report")
+    st.markdown("For equal target counts, local mean losses of 1 and 3 give a global mean of 2. "
+                "Every worker must join this reduction. Only the final print belongs inside the rank 0 condition.")
+    st.caption("兩邊有效目標數相同時，平均損失是 2。每個程序都要參與 all_reduce，只讓 rank 0 呼叫會卡住。")
+    st.code(textwrap.dedent(update[update.index("    if distributed:"):update.index("    norm =")]), language="python")
+    chapter(11230, "Count work across all ranks · 全部程序的吞吐量")
+    st.markdown("For one complete update, global tokens/s = `B × T × WORLD_SIZE × K / elapsed_seconds`. "
+                "Time the whole step, including synchronization. K counts local passes.")
+    st.caption("每秒 token 數要把所有程序的工作量算進去，計時也要包含同步。")
+    chapter(11247, "Release the process group · 各程序結束時釋放群組")
+    chapter(11303, "Reach the underlying GPT · 取得原始模型")
+    st.markdown("The lecture uses `raw_model = model.module if ddp else model` to call a GPT-specific optimizer helper. "
+                "Here `optimizer(model)` reads parameters directly. Train through the wrapper. Each DDP worker cleans up in `finally`.")
+    st.caption("影片用原始模型呼叫 GPT 自訂方法。這裡的 optimizer 直接讀取參數。訓練時仍透過 DDP 包裝的模型做前向傳播，每個程序最後都釋放群組。")
     with st.expander("Complete update · :small[查看一次完整更新]"):
-        st.code(inspect.getsource(s3.train_step), language="python")
+        st.code(update, language="python")
+
+    st.markdown("### H · Check the last slice")
+    chapter(11341, "Compare the same examples · 單卡與多卡讀到相同的資料嗎？")
+    ddp_detail("boundary")
+    st.markdown("Try a stream of **25 tokens** with two workers reading eight inputs each. "
+                "One full round needs 17 tokens. Starting at 16 leaves only nine. A loader that wraps the group "
+                "together restarts both workers, while a single worker could still use positions 16–23.")
+    st.caption("兩個程序合計要讀 16 個輸入，另加最後一個答案。尾端只剩 9 個 token 時，單卡還能讀一批，"
+               "多卡若一起重頭讀，兩種跑法就會看到不同資料。先比對每個目標的位置，再比較 loss。")
+    st.markdown("The terminal demo uses exactly 257 tokens for 256 predictions. Run it with one and two workers "
+                "and compare the reported loss and pre-clip norm within floating-point tolerance.")
+    st.caption("終端機範例剛好用完整段資料，沒有尾段重設的差異。可以核對 loss 和裁剪前範數，容許浮點運算誤差。")
 
     st.subheader("07 · Token shards")
     st.caption("分片讀取")

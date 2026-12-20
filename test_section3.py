@@ -1,5 +1,10 @@
 """Section 3 CPU checks, including two local Gloo processes. Run with python test_section3.py."""
 import math
+import os
+import re
+import socket
+import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
@@ -9,6 +14,7 @@ import torch.multiprocessing as mp
 from torch.nn.parallel import DistributedDataParallel as DDP
 
 import section3 as s
+from ddp_demo import local_batches
 from gpt2_model import GPT, GPTConfig
 
 
@@ -98,6 +104,49 @@ def check_accumulation_example():
     print("Four backward calls match one batch. Missing division and early clearing detected.")
 
 
+def check_launcher():
+    # Reassemble actual batches in round/worker order. Repeated token IDs can hide an offset bug.
+    for size in (1, 2, 8):
+        workers = [local_batches(rank, size, "cpu") for rank in range(size)]
+        pairs = [pair for turn in zip(*workers) for pair in turn]
+        assert [x.storage_offset() for x, _ in pairs] == list(range(0, 256, 8))
+        assert [y.storage_offset() for _, y in pairs] == list(range(1, 257, 8))
+        assert all(x.shape == y.shape == (1, 8) for x, y in pairs)
+        x, y = (torch.cat(group, dim=1).flatten() for group in zip(*pairs))
+        assert torch.equal(x[1:], y[:-1])
+        if size == 1:
+            reference = (x, y)
+        else:
+            torch.testing.assert_close((x, y), reference)
+    # The same rank 0 occurs with and without a process group.
+    demo = Path(__file__).with_name("ddp_demo.py")
+    env = {key: value for key, value in os.environ.items() if key not in
+           {"RANK", "LOCAL_RANK", "WORLD_SIZE", "MASTER_ADDR", "MASTER_PORT"}}
+    env.update(CUDA_VISIBLE_DEVICES="", OMP_NUM_THREADS="1")
+    for world in [0, 1, 2]:
+        args = [sys.executable]
+        if world:
+            with socket.socket() as sock:
+                sock.bind(("127.0.0.1", 0))
+                port = sock.getsockname()[1]
+            args += ["-m", "torch.distributed.run", "--master-addr=127.0.0.1", f"--master-port={port}",
+                     f"--nproc-per-node={world}"]
+        output = subprocess.check_output([*args, str(demo)], env=env, text=True, timeout=90)
+        size = world or 1
+        for rank in range(size):
+            line = (f"DDP={bool(world)} rank={rank} local_rank={rank} world_size={size} "
+                    f"device=cpu first_offset={8 * rank} passes={32 // size}")
+            assert output.splitlines().count(line) == 1, output
+        assert output.count("Update 1 |") == 1, output
+        stats = [float(x) for x in re.findall(r"(?:loss|norm)=([0-9.]+)", output)]
+        assert len(stats) == 2 and min(stats) > 0
+        if not world:
+            baseline = stats
+        else:
+            torch.testing.assert_close(stats, baseline, atol=1e-6, rtol=1e-5)
+    print("Python, torchrun with one worker, and two Gloo workers agree on loss and pre-clip norm.")
+
+
 def compare_step(rank, world, rendezvous):
     if world > 1:
         torch.set_num_threads(1)
@@ -133,6 +182,7 @@ def compare_step(rank, world, rendezvous):
 if __name__ == "__main__":
     torch.set_num_threads(1)
     check_math()
+    check_launcher()
     check_mse_comparison()
     check_accumulation_example()
     demo = s.run_example()
