@@ -170,6 +170,41 @@ def shape_box(steps, label):
                  column_config={"≈ time": st.column_config.TextColumn(width="small"), "shape": st.column_config.TextColumn(width="large")})
 
 
+def training_loop(version):
+    """One attempted update, with a fixed column for each phase across tabs."""
+    repeats = version in ("accum", "ddp")
+    k = s3.accum_steps(16, 1024, 8 if version == "ddp" else 1) if repeats else 1
+    forward, backward = "logits → loss", "loss.backward()"
+    prepare, update = "Fixed LR · 固定步幅", "w, m, v"
+    if version == "speed":
+        forward, backward = "autocast → loss", "scaled loss"
+        prepare, update = "unscale → clip", "scaler.step"
+    elif version != "train":
+        prepare, update = "clip → set LR", "w, m, v · decay"
+        if repeats:
+            forward, backward = f"loss ÷ {k}", ".grad += g"
+    labels = [("Clear · 清空", 1, "zero_grad"), ("Forward · 前向", k, forward),
+              ("Backward · 反向", k, backward), ("Prepare · 準備", 1, prepare), ("AdamW · 更新", 1, update)]
+    cards = ""
+    for i, (label, count, detail) in enumerate(labels):
+        color = "#169b91" if count > 1 else "#7183a2"
+        cards += (f'<div style="flex:1 1 8rem;border-top:3px solid {color};padding:.45rem 0">'
+                  f'<b>{i + 1}　{label}</b><br>{detail}<br><strong>× {count}</strong></div>')
+    st.markdown(f'<div class="training-loop" style="display:flex;flex-wrap:wrap;gap:.75rem">{cards}</div>', unsafe_allow_html=True)
+    if repeats:
+        st.caption(f"↻ Repeat 2 → 3 together {k} times per rank with B = 16 and T = 1,024. Use a fresh micro-batch each time. "
+                   f"每個程序重複第 2 → 3 格共 {k} 輪，每輪換一個小批次。"
+                   + (" DDP averages gradients on the last backward. 最後一次反向才跨程序平均梯度。" if version == "ddp" else ""))
+    elif version == "speed":
+        st.caption("FP16 example · An overflow skips the update. BF16 typically skips scaling. "
+                   "· 半精度範例遇到溢位時跳過更新。BF16 通常省去縮放。")
+    elif version == "train":
+        st.caption("One batch per update. Reuse it to test memorization or fetch a fresh one. · 每步一批。重複同一批測試記憶能力，或逐步換批。")
+    else:
+        st.caption("Before accumulation · Clip once and choose the current learning rate before AdamW. "
+                   "· 加入梯度累積前，每批裁剪一次，設定當步學習率後再更新。")
+
+
 t_target, t_model, t_sample, t_train, t_speed, t_s3, t_recipe, t_notes = st.tabs(["1 · Target", "2 · Model", "3 · Sample", "4 · Train", "5 · Optimization", "6 · Train like GPT-3", "Recipe · 做法", "Study notes · 筆記"])
 
 # ---------------------------------------------------------------------------------------------------- 1 · Target
@@ -607,6 +642,7 @@ def added_so_far(section):
 
 # ---------------------------------------------------------------------------------------------------- 4 · Train
 with t_train:
+    training_loop("train")
     st.subheader("Batches: x and y from B·T + 1 tokens · 批次")
     chapter(2750, "let’s train: data batches (B,T) → logits (B,T,C)")
     shape_box({"train-1", "train-2", "train-3", "train-optim", "train-4", "train-5", "train-7"}, "every reshape in this tab · 本頁的每個形狀")
@@ -837,6 +873,7 @@ def compiled_gelu():
 with t_speed:
     st.subheader("Section 2 · Optimization: the same model and the same loss, about 11× faster · 第二節：優化，同一模型、同一損失，快約 11 倍")
     chapter(4938, "SECTION 2: Let’s make it fast. GPUs, mixed precision, 1000ms")
+    training_loop("speed")
     shape_box({"speed-2", "speed-5", "speed-6"}, "every reshape in Section 2 · 第二節的每個形狀")
     st.markdown("""
 **The ladder.** Each rung keeps every change before it. None changes what the model computes, only how the GPU computes it: the loss stays about the
@@ -1142,6 +1179,7 @@ model = GPT(GPTConfig(vocab_size=50304))   # 50,304 = 2^7 x 3 x 131. The 47 extr
 # ---------------------------------------------------------------------------------------------------- 6 · Section 3
 with t_s3:
     st.header("Section 3 · Train like GPT-3 · 第三節 · 設計訓練迴圈")
+    training_loop("settings")
     st.markdown("**Inside one update** · AdamW settings, clipping, learning rate and parameter groups  \n"
                 "**Scale up** · accumulation → distributed data parallel → shards  \n"
                 "**Check the result** · validation → HellaSwag scoring  \n"
@@ -1156,6 +1194,19 @@ with t_s3:
                 "by the square root of the second plus ε = 1e−8. The small ε keeps a zero denominator safe.  \n"
                 "沿用第一節的模型。β₁ 保留梯度方向的歷史，β₂ 保留梯度平方的歷史。修正初期偏差後，以前者除以後者的平方根加 ε，避免除以零。")
     st.code("opt = torch.optim.AdamW(groups(model), lr=6e-4, betas=(0.9, 0.95), eps=1e-8)", language="python")
+    st.markdown("""
+| AdamW setting · 設定 | What it changes · 影響 |
+|---|---|
+| `params` | Groups select the trainable weights and their decay rates. 參數組決定哪些權重參與更新及是否衰減。 |
+| `lr` | Peak 0.0006. The current rate scales both update terms. 峰值為 0.0006，當步學習率影響梯度更新及權重衰減。 |
+| `β₁ = 0.9` | Mix 90% of the old m with 10% of the current gradient. 保留舊 m 的 90%，加入當前梯度的 10%。 |
+| `β₂ = 0.95` | Mix 95% of the old v with 5% of the squared gradient. 保留舊 v 的 95%，加入當前梯度平方的 5%。 |
+| `eps = 1e-8` | Add ε after the square root to keep the denominator positive. 開根號後才加 ε，避免分母為零。 |
+| `weight_decay` | 0.1 for matrices, 0 for vectors. Applied once per update. 矩陣設 0.1，向量設 0，每次更新套用一次。 |
+| `fused` | Combine operations on supported hardware. 在支援的裝置上合併執行更新運算。 |
+""")
+    st.caption("These are the reproduction settings. Each parameter has its own m and v. Only optimizer.step() advances them. "
+               "· 這是重現版設定。每個參數各有自己的 m、v，只有 optimizer.step() 才會更新它們。")
     spike = [.1] * 3 + [2.] + [.1] * 16
     moments = pd.DataFrame({f"β₂ = {beta}": [r["v"] for r in s3.adam_steps(spike, beta)] for beta in (.95, .999)})
     moments.index = range(1, len(spike) + 1)
@@ -1215,15 +1266,46 @@ with t_s3:
 
     st.subheader("05 · Gradient accumulation · 梯度累積")
     chapter(9249, "Build one large batch · 合成大批次")
+    training_loop("accum")
     st.markdown("For equally sized micro-batches, divide each mean loss by the number of micro-steps before backward. "
                 "Clear gradients once at the start and update once at the end.  \n"
                 "等大小的小批次各自已算平均。反向傳播前要再除以累積次數，整輪只清空一次梯度、更新一次權重。")
+    st.markdown("Each forward produces its own logits and mean loss. Backpropagate immediately and keep the parameter gradients. "
+                "Add detached losses only for reporting.  \n"
+                "每批的 logits 用來算當批的 loss，隨即反向傳播。保留的是參數的梯度。另加總脫離計算圖的 loss 供顯示。")
+    with st.expander("Where the loop repeats · 哪幾行要重複"):
+        st.code(inspect.getsource(s3.train_step), language="python")
     st.code(inspect.getsource(s3.accum_steps), language="python")
     st.dataframe(pd.DataFrame([dict(B=b, T=1024, ranks=r, micro_steps=s3.accum_steps(b, 1024, r), tokens_per_update=s3.TOTAL)
                                for b, r in [(16, 1), (16, 8), (64, 8)]]), hide_index=True)
 
+    st.markdown("[GPT-3 Table 2.1](https://arxiv.org/pdf/2005.14165#page=8) lists 0.5M tokens per update for Small and 1M for XL. "
+                "The reproduction chooses 524,288. Reuse memory for each micro-batch while keeping the gradients. "
+                "This saves activation memory but still processes every token.  \n"
+                "GPT-3 Small 的目標是每步約 50 萬個 token，XL 是 100 萬。重現版選 524,288。"
+                "每輪反向傳播後可重用中間結果佔用的記憶體，梯度則留下來。所有 token 仍要逐一計算。")
+    chapter(9602, "Four examples, one update · 四個例子，一次更新")
+    proof = s3.accumulation_example()
+    runs = proof["runs"]
+    st.markdown(f"**CPU example · CPU 例子**　`loss = (w − y)²`　`w = 1`　`y = {proof['targets']}`")
+    st.dataframe(pd.DataFrame(runs["split"]), hide_index=True)
+    st.caption("The gradient changes on backward. AdamW reads the final clipped value once. The next zero_grad clears the gradient "
+               "and preserves the two moments. Blank cells mean no value has been stored. · 每輪反向傳播累積梯度。"
+               "AdamW 只讀取一次裁剪後的梯度。下一次清空梯度時會保留動量。空格表示尚無數值。")
+    st.dataframe(pd.DataFrame([{"path · 做法": name, "before clip": runs[key][-4]["grad"],
+                                "after clip": runs[key][-3]["grad"], "updated w": runs[key][-2]["w"]}
+                               for key, name in [("full", "Full batch · 整批"), ("split", "Mean · 分批平均"),
+                                                 ("sum", "Missing division · 漏除"), ("clear", "Clear each time · 每輪清空")]]),
+                 hide_index=True)
+    st.caption("Compare before clipping. Clipping can hide a missing division. If valid token counts differ, weight each mean by "
+               "its fraction of the total valid tokens. · 裁剪可能掩蓋漏除的錯誤，先比對原始梯度。"
+               "若各批有效 token 數不同，要按有效 token 比例加權。")
+    with st.expander("CPU example source · 查看對照程式"):
+        st.code(inspect.getsource(s3.accumulation_example), language="python")
+
     st.subheader("06 · Distributed data parallel · 分散式資料平行")
     chapter(10012, "One replica per process · 每個程序一份模型")
+    training_loop("ddp")
     st.markdown("RANK picks a slice, LOCAL_RANK picks the device, WORLD_SIZE counts processes. Each replica accumulates locally. "
                 "Synchronize on the last backward pass. DDP averages the gradients. Reduce the detached loss separately for reporting.  \n"
                 "各程序從不同位置讀取，先在本機累積。最後一次反向才同步並平均梯度。顯示用的 loss 另行彙總。")

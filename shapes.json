@@ -751,8 +751,8 @@
    "t": "2:37:12",
    "code": "grad_accum_steps = total_batch_size // (B * T * ddp_world_size)",
    "shape": "2**19 = 524,288; B 16, T 1,024, 1 GPU → 32",
-   "en": "the batch GPT-3 used, built from 32 micro-batches of (16, 1024)",
-   "zh": "GPT-3 用的批次，由 32 個 (16, 1024) 小批次組成",
+   "en": "the reproduction approximates GPT-3 Small’s target with 32 micro-batches of (16, 1024)",
+   "zh": "重現版用 32 個 (16, 1024) 小批次接近 GPT-3 Small 的目標",
    "where": "How many backward passes make one step?"
   },
   {
@@ -825,7 +825,7 @@
    "shape": "19,073 and 715",
    "en": "10B tokens and 375M tokens, in steps of 524,288",
    "zh": "10B 和 375M 個 token，以每步 524,288 計",
-   "where": "When does the learning rate peak?"
+   "where": "How does the learning rate change?"
   },
   {
    "step": "s3-eval",

@@ -44,6 +44,12 @@ assert not re.search(r"^\s*(from|import) transformers", (here / "app.py").read_t
 at = AppTest.from_file("app.py", default_timeout=900).run()
 assert not at.exception, at.exception
 assert [t.label for t in at.tabs] == ["1 · Target", "2 · Model", "3 · Sample", "4 · Train", "5 · Optimization", "6 · Train like GPT-3", "Recipe · 做法", "Study notes · 筆記"]
+# A forward/backward pair repeats together. Clearing, preparing and updating stay outside.
+charts = [[m.value for m in tab.markdown if 'class="training-loop"' in m.value] for tab in at.tabs[3:6]]
+assert list(map(len, charts)) == [1, 1, 3]
+for chart, passes, phase in zip(sum(charts, []), [1, 1, 1, 32, 4],
+                                ["loss.backward()", "unscale → clip", "clip → set LR", "loss ÷ 32", "loss ÷ 4"]):
+    assert phase in chart and re.findall(r"× (\d+)", chart) == ["1", str(passes), str(passes), "1", "1"], chart
 intro = next(m.value for m in at.markdown if "Karpathy's lecture" in m.value)
 assert all(s in intro for s in ("Sections 1–3", "第一至三節", "A100", "T4")), intro
 assert any("Overfit one batch" in m.value and "Karpathy's checks, in one list" in m.value for m in at.markdown), "the Recipe tab is empty"
@@ -88,6 +94,14 @@ schedule = next(d.value for d in third.dataframe if "exponential" in d.value)
 assert list(schedule.step) == [0, 714, 9894, 19073]
 assert math.isclose(schedule.cosine.iloc[2], .00033) and math.isclose(schedule.linear.iloc[2], .00033)
 assert math.isclose(schedule.exponential.iloc[2], math.sqrt(.0006 * .00006)) and schedule.constant.iloc[-1] == .0006
+assert any("β₁ = 0.9" in m.value and "β₂ = 0.95" in m.value and "weight_decay" in m.value for m in third.markdown)
+micro = next(d.value for d in third.dataframe if "stage" in d.value and "steps" in d.value)
+assert micro["steps"].tolist() == [0] * 6 + [1, 1]
+assert micro["grad"].iloc[1:5].tolist() == [.5, 0., 1.5, 1.25]
+assert micro["w"].iloc[:6].eq(1.).all() and math.isclose(micro["w"].iloc[-1], .99934)
+paths = next(d.value for d in third.dataframe if "before clip" in d.value)
+assert paths["before clip"].tolist() == [1.25, 1.25, 5., -.25]
+assert paths["updated w"][0] == paths["updated w"][1] < 1 < paths["updated w"][3]
 assert not any("Not yet covered in the tabs" in m.value for m in at.tabs[7].markdown)
 notes = at.tabs[7]
 assert all(any(f"&t={t}s" in c.value for c in notes.caption) for t in (8936, 9014))

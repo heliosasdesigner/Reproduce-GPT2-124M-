@@ -84,6 +84,43 @@ def accum_steps(B, T, world_size):
     return TOTAL // (B * T * world_size)
 
 
+def accumulation_example():
+    """Compare one mean loss with four backward calls on the same four targets."""
+    targets = torch.tensor([0., 2., -2., 1.5], dtype=torch.float64)
+    runs = {}
+    for mode in ("full", "split", "sum", "clear"):
+        params = torch.nn.ParameterList([torch.ones((1, 1), dtype=targets.dtype)])
+        w = params[0]
+        opt = optimizer(params)
+        rows = []
+
+        def record(stage):
+            state = opt.state.get(w, {})
+            rows.append(dict(stage=stage, grad=None if w.grad is None else w.grad.item(),
+                             w=w.item(), steps=int(state["step"]) if state else 0,
+                             m=state["exp_avg"].item() if state else None,
+                             v=state["exp_avg_sq"].item() if state else None))
+
+        opt.zero_grad(set_to_none=True)
+        record("start")
+        batches = [targets] if mode == "full" else targets.split(1)
+        for i, y in enumerate(batches):
+            if mode == "clear":
+                opt.zero_grad(set_to_none=True)  # deliberate mistake, discards earlier contributions
+            loss = (w - y).square().mean()
+            divisor = 1 if mode == "sum" else len(batches)
+            (loss / divisor).backward()
+            record(f"backward {i + 1}")
+        torch.nn.utils.clip_grad_norm_(params.parameters(), 1.)
+        record("clip")
+        opt.step()
+        record("step")
+        opt.zero_grad(set_to_none=True)
+        record("next zero_grad")
+        runs[mode] = rows
+    return dict(targets=targets.tolist(), runs=runs)
+
+
 def rank_window(rank, world_size, B, T, micro):
     start = (micro * world_size + rank) * B * T
     return start, start + B * T  # input interval [start, stop), with one extra token for y

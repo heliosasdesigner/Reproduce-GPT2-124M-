@@ -60,6 +60,25 @@ def check_math():
         raise AssertionError("empty ending accepted")
 
 
+def check_accumulation_example():
+    runs = s.accumulation_example()["runs"]
+    rows = runs["split"]
+    assert [r["grad"] for r in rows[:5]] == [None, .5, 0., 1.5, 1.25]
+    assert all(r["steps"] == 0 and r["w"] == 1. and r["m"] is None and r["v"] is None for r in rows[:6])
+    assert rows[-4]["grad"] == runs["full"][-4]["grad"]
+    assert runs["sum"][-4]["grad"] == 5. and runs["clear"][-4]["grad"] == -.25
+    assert runs["clear"][-2]["w"] > 1
+    assert rows[-3:] == runs["full"][-3:]
+    g = 1.25 / (1.25 + 1e-6)
+    assert math.isclose(rows[-3]["grad"], g)
+    assert math.isclose(rows[-2]["m"], .1 * g) and math.isclose(rows[-2]["v"], .05 * g**2)
+    assert math.isclose(rows[-2]["w"], 1 - 6e-4 * (.1 + g / (g + 1e-8)))
+    assert rows[-1]["grad"] is None and rows[-1]["steps"] == 1
+    for key in ("w", "m", "v"):
+        assert rows[-1][key] == rows[-2][key]
+    print("Four backward calls match one batch. Missing division and early clearing detected.")
+
+
 def compare_step(rank, world, rendezvous):
     if world > 1:
         torch.set_num_threads(1)
@@ -95,6 +114,7 @@ def compare_step(rank, world, rendezvous):
 if __name__ == "__main__":
     torch.set_num_threads(1)
     check_math()
+    check_accumulation_example()
     demo = s.run_example()
     assert len(demo["rows"]) == 8 and demo["rows"][0]["norm"] > 1
     assert demo["after"] < demo["rows"][0]["validation"] and min(range(4), key=demo["scores"].__getitem__) == 3
