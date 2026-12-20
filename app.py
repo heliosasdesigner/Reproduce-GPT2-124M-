@@ -340,6 +340,19 @@ def ddp_detail(step):
                 if j:
                     arrow(f"M{x-57} {y}H{x-35}", x-35, y, a)
                 box(x, y, 70, "sync" if sync else "local", b if sync else a)
+    elif step == "cleanup":
+        h, desc = 248, "Both ranks join the group and average loss. Only rank 0 reports. Both release their group."
+        for r, color in enumerate([a, b]):
+            x = 105+230*r
+            inner = x+38 if not r else x-38
+            label(x, 15, f"rank {r}")
+            box(x, 49, 174, "init group", color)
+            arrow(f"M{x} 64V77H{inner}V89", inner, 89, color, 90)
+            arrow(f"M{inner} 119V134H{x}V148", x, 148, color, 90)
+            box(x, 163, 174, "print mean" if not r else "skip print", color)
+            arrow(f"M{x} 178V204", x, 204, color, 90)
+            box(x, 219, 174, "destroy group", color)
+        box(220, 104, 216, "all-reduce · loss", a)
     elif step == "boundary":
         h, desc = 112, "Two ranks need a full 16-input round and one extra target. A short tail triggers a shared reset."
         box(104, 27, 192, "R0 · 0–7", a)
@@ -1685,11 +1698,43 @@ if ddp:
     st.markdown("For one complete update, global tokens/s = `B × T × WORLD_SIZE × K / elapsed_seconds`. "
                 "Time the whole step, including synchronization. K counts local passes.")
     st.caption("每秒 token 數要把所有程序的工作量算進去，計時也要包含同步。")
+    st.markdown("### G2 · Who closes the process group?")
+    chapter(10594, "The warning at exit · 程序結束時的警告")
+    st.markdown("A process group tells PyTorch which workers communicate. Our GPU workers use "
+                "[NCCL](https://docs.nvidia.com/deeplearning/nccl/user-guide/docs/usage/collectives.html) "
+                "(NVIDIA Collective Communications Library, pronounced *nickel*). Our CPU demo uses Gloo. "
+                "DDP asks this backend to exchange gradients. The training code separately reduces the loss for logging.")
+    st.caption("程序群組決定哪些程序一起通訊。GPU 範例由 NCCL 傳資料，CPU 示範使用 Gloo。"
+               "DDP 負責安排梯度同步，顯示用的 loss 由訓練程式另外彙總。")
+    ddp_detail("cleanup")
+    st.markdown("Both workers call the same collectives in the same order. Only rank 0 prints. "
+                "The diagram follows the final loss report. The training step also updates both replicas.")
+    st.caption("看兩條路徑。兩邊依相同順序參與集體通訊，各自更新模型。只有 rank 0 印結果，兩邊都要釋放群組。")
     chapter(11247, "Release the process group · 各程序結束時釋放群組")
+    st.markdown("**One group per run in this demo.** After successful initialization, put the full training loop "
+                "inside `try`. Keep cleanup outside the loop and outside the logging condition.")
+    st.caption("這個範例只建一個群組。初始化成功後，整段訓練放進 try。清理放在訓練迴圈和輸出條件之外。")
+    st.code("""if ddp:
+    dist.init_process_group(backend="nccl" if cuda else "gloo")
+try:
+    # Build the model and run all training steps here.
+    stats = train_step(model, opt, batches, step=0)
+    if master_process:
+        print(stats["loss"])
+finally:
+    if ddp:
+        dist.destroy_process_group()""", language="python")
+    st.markdown("Each worker [releases its communication resources](https://docs.pytorch.org/docs/stable/distributed.html#shutdown) "
+                "after the last use. Python also runs `finally` when an exception leaves `try`. "
+                "A missing worker can still leave peers waiting in a collective. "
+                "Plain Python skips group setup and cleanup. Even a one-worker torchrun creates and closes a group here.")
+    st.caption("每個程序用完後都要釋放通訊資源。一般 Python 例外離開 try 時仍會執行 finally。若有程序缺席，"
+               "其他程序仍可能卡在通訊。直接跑 Python 會略過建組和清理。這裡用 torchrun 啟動一個程序也要清理。"
+               "清理群組不會清空梯度或刪除模型。")
     chapter(11303, "Reach the underlying GPT · 取得原始模型")
     st.markdown("The lecture uses `raw_model = model.module if ddp else model` to call a GPT-specific optimizer helper. "
-                "Here `optimizer(model)` reads parameters directly. Train through the wrapper. Each DDP worker cleans up in `finally`.")
-    st.caption("影片用原始模型呼叫 GPT 自訂方法。這裡的 optimizer 直接讀取參數。訓練時仍透過 DDP 包裝的模型做前向傳播，每個程序最後都釋放群組。")
+                "Here `optimizer(model)` reads parameters directly. Train through the wrapper.")
+    st.caption("影片用原始模型呼叫 GPT 自訂方法。這裡的 optimizer 直接讀取參數。訓練時仍透過 DDP 包裝的模型做前向傳播。")
     with st.expander("Complete update · :small[查看一次完整更新]"):
         st.code(update, language="python")
 

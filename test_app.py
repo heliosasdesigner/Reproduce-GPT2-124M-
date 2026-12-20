@@ -104,7 +104,7 @@ assert "(B, T, C) → (B, T, 3C)" in set(boxes[1]["shape"]), "the Model tab's bo
 # Section 3 has one live proof per topic. The CPU example runs only on request.
 third = at.tabs[5]
 assert len(third.subheader) == 9 and "AdamW" in third.subheader[0].value and "HellaSwag" in third.subheader[-1].value
-assert all(any(f"&t={t}s" in c.value for c in third.caption) for t in [8095, 8239, 8466, 8519, 8781, 9249, 9602, 10012, 10120, 10219, 10356, 10499, 10652, 10792, 10865, 10948, 10982, 11133, 11230, 11247, 11303, 11341, 11421, 12190, 12503])
+assert all(any(f"&t={t}s" in c.value for c in third.caption) for t in [8095, 8239, 8466, 8519, 8781, 9249, 9602, 10012, 10120, 10219, 10356, 10499, 10594, 10652, 10792, 10865, 10948, 10982, 11133, 11230, 11247, 11303, 11341, 11421, 12190, 12503])
 assert set(boxes[5]["where"]) == {r["where"] for r in json.loads((here / "shapes.json").read_text())["rows"] if r["step"].startswith("s3-")}
 assert set(boxes[6]["where"]).isdisjoint(boxes[5]["where"])
 schedule = next(d.value for d in third.dataframe if "exponential" in d.value)
@@ -135,8 +135,8 @@ for divisor, row in [(True, 2), (False, 1)]:
 # Require the actual diagrams and connections, including the two possible loader outputs.
 details = [ET.fromstring(m.value) for m in third.markdown if m.value.startswith('<svg class="ddp-detail"')]
 assert [svg.get("data-step") for svg in details] == [
-    "launch", "passes", "split", "shift", "gradients", "sync", "report", "boundary"]
-for svg, edges in zip(details, (4, 0, 4, 8, 4, 6, 3, 2)):
+    "launch", "passes", "split", "shift", "gradients", "sync", "report", "cleanup", "boundary"]
+for svg, edges in zip(details, (4, 0, 4, 8, 4, 6, 3, 6, 2)):
     assert svg.get("role") == "img" and svg.get("aria-label") and svg.findall("rect")
     assert len(svg.findall("path[@transform]")) == edges
 labels = [[t.text for t in svg.findall("text")] for svg in details]
@@ -144,7 +144,12 @@ assert [int(r.get("width")) for r in details[1].findall("rect")] == [256, 128, 3
 assert [s for s in labels[2] if "–" in s] == ["0–7", "8–15", "0–7", "8–15", "0–7", "16–23", "8–15", "24–31"]
 assert [int(s) for s in labels[3] if s.isdigit()] == list(range(8)) + list(range(1, 9))
 assert labels[4].count("g = 4") == 2 and labels[5].count("sync") == 5 and labels[5].count("local") == 3
-assert "R0 · log 2" in labels[6] and "reset" in labels[7]
+assert "R0 · log 2" in labels[6] and "reset" in labels[8]
+assert labels[7].count("destroy group") == labels[7].count("init group") == 2
+assert labels[7].count("print mean") == labels[7].count("skip print") == 1
+cleanup = next(c.value for c in third.code if c.value.startswith("if ddp:\n    dist.init_process_group"))
+assert 'finally:\n    if ddp:\n        dist.destroy_process_group()' in cleanup
+assert '    if master_process:\n        print' in cleanup
 # Show the real launcher, and keep rank 0 visible in both single and distributed cases.
 launch = next(c.value for c in third.code if "dist.init_process_group" in c.value)
 assert launch in (here / "ddp_demo.py").read_text()
