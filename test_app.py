@@ -8,6 +8,7 @@ import pathlib
 import re
 import subprocess
 import sys
+import xml.etree.ElementTree as ET
 
 from streamlit.testing.v1 import AppTest
 
@@ -49,7 +50,18 @@ charts = [[m.value for m in tab.markdown if 'class="training-loop"' in m.value] 
 assert list(map(len, charts)) == [1, 1, 3]
 for chart, passes, phase in zip(sum(charts, []), [1, 1, 1, 32, 4],
                                 ["loss.backward()", "unscale → clip", "clip → set LR", "loss ÷ 32", "loss ÷ 4"]):
-    assert phase in chart and re.findall(r"× (\d+)", chart) == ["1", str(passes), str(passes), "1", "1"], chart
+    diagrams = ET.fromstring(chart).findall("svg")
+    assert [svg.get("class") for svg in diagrams] == ["wide", "narrow"]
+    for svg in diagrams:
+        labels = " ".join(svg.itertext())
+        assert phase in labels and re.findall(r"× (\d+)", labels) == ["1", str(passes), str(passes), "1", "1"]
+        assert len(svg.findall("rect")) == 5
+        assert len(svg.findall("path[@transform]")) >= 4  # arrowheads
+        assert len(svg.findall("polygon")) == int(passes > 1)
+        if passes > 1:
+            assert f"{passes} passes?" in labels and "Yes" in labels and "No" in labels
+            assert len(svg.findall("path[@transform]")) == 6
+            assert any("Q" in path.get("d") for path in svg.findall("path")), "missing return path"
 intro = next(m.value for m in at.markdown if "Karpathy's lecture" in m.value)
 assert all(s in intro for s in ("Sections 1–3", "第一至三節", "A100", "T4")), intro
 assert any("Overfit one batch" in m.value and "Karpathy's checks, in one list" in m.value for m in at.markdown), "the Recipe tab is empty"

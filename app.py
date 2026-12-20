@@ -170,8 +170,85 @@ def shape_box(steps, label):
                  column_config={"≈ time": st.column_config.TextColumn(width="small"), "shape": st.column_config.TextColumn(width="large")})
 
 
+def loop_svg(labels, k, narrow):
+    """One train step. Only the path through forward and backward can repeat."""
+    repeat = k > 1
+    ink, teal, amber = "currentColor", "#139e92", "#d99232"
+    if narrow:
+        size = "372 510" if repeat else "280 408"
+        centers = [(140, y) for y in ([35, 119, 203, 391, 475] if repeat else [35, 119, 203, 287, 371])]
+        segments = [(63, 91), (147, 175), (231, 251), (335, 363), (419, 447)] if repeat else [
+            (y+28, y+56) for _, y in centers[:-1]]
+        arrows = [(140, start, 140, end) for start, end in segments]
+    else:
+        size = "780 286" if repeat else "780 216"
+        y = 89 if repeat else 44
+        centers = [(111, y), (359, y), (607, y), (359, 222), (111, 222)] if repeat else [
+            (111, y), (390, y), (669, y), (669, 169), (390, 169)]
+        arrows = [(211, 89, 259, 89), (459, 89, 507, 89), (607, 117, 607, 174),
+                  (500, 222, 459, 222), (259, 222, 211, 222)] if repeat else [
+            (211, 44, 290, 44), (490, 44, 569, 44), (669, 72, 669, 141), (569, 169, 490, 169), (290, 169, 202, 169)]
+    parts = []
+
+    def text(x, y, label, size=15, color=ink, weight=500):
+        parts.append(f'<text x="{x}" y="{y}" fill="{color}" font-size="{size}" font-weight="{weight}">{label}</text>')
+
+    def arrow(d, direction, x, y, color):
+        parts.append(f'<path d="{d}" fill="none" stroke="{color}" stroke-width="2.4"/>'
+                     f'<path d="M0 0L-10 -5V5Z" transform="translate({x} {y}) rotate({direction})" fill="{color}"/>')
+
+    for i, (x, y, u, v) in enumerate(arrows):
+        arrow(f"M{x} {y}L{u} {v}", 90 if x == u else 180 if x > u else 0, u, v, teal if repeat and i in (1, 2) else ink)
+    if repeat:
+        x, y, w, h = (140, 293, 111, 42) if narrow else (607, 222, 107, 48)
+        parts.append(f'<polygon points="{x-w},{y} {x},{y-h} {x+w},{y} {x},{y+h}" stroke="{teal}" '
+                     f'fill="{teal}" fill-opacity=".09" stroke-width="2"/>')
+        text(x, y-4, f"{k} passes?", 16, ink, 650)
+        text(x, y+16, f"已滿 {k} 輪？", 14)
+        if narrow:
+            arrow("M251 293H339Q358 293 358 274V138Q358 119 339 119H240", 180, 240, 119, teal)
+            text(300, 188, "No · 否", 14)
+            text(300, 209, "Next batch", 14)
+            text(300, 229, "換下一批", 14)
+            text(188, 353, "Yes · 是", 14)
+        else:
+            arrow("M714 222H741Q762 222 762 201V54Q762 34 742 34H379Q359 34 359 54V61", 90, 359, 61, teal)
+            text(558, 23, "No · Next micro-batch  /  否，換下一批", 15)
+            text(482, 188, "Yes · 是", 14)
+    elif not narrow:
+        parts.append(f'<ellipse cx="111" cy="169" rx="91" ry="28" fill="{amber}" fill-opacity=".1" stroke="{amber}"/>')
+        text(111, 174, "Next · 下一步", 16)
+    for i, ((x, y), (label, n, detail)) in enumerate(zip(centers, labels)):
+        color = teal if n > 1 else amber if i == 4 else "#8293ac"
+        parts.append(f'<rect x="{x-100}" y="{y-28}" width="200" height="56" rx="{28 if i in (0, 4) else 9}" '
+                     f'fill="{color}" fill-opacity=".11" stroke="{color}" stroke-width="1.8"/>')
+        text(x, y-4, f"{label} × {n}", 15, ink, 650)
+        text(x, y+17, detail, 14)
+    layout = "narrow" if narrow else "wide"
+    return (f'<svg class="{layout}" viewBox="0 0 {size}" width="100%" role="img" text-anchor="middle" '
+            f'aria-label="One update attempt · {k} forward/backward pairs · 前向與反向各 {k} 次，嘗試更新一次">'
+            + "".join(parts) + "</svg>")
+
+
+def gradient_plot(runs):
+    """Read actual CPU gradients after each backward, before clipping."""
+    total = [row["grad"] for row in runs["split"][1:-3]]
+    data = pd.DataFrame({"pass": range(1, len(total)+1), "gradient": total,
+                         "added": [g-prev for g, prev in zip(total, [0.] + total)]})
+    chart = alt.Chart(data).encode(
+        x=alt.X("pass:O", title="Backward pass · 反向輪次", axis=alt.Axis(labelAngle=0)),
+        tooltip=["pass:O", "added:Q", "gradient:Q"])
+    bars = chart.mark_bar(size=32, opacity=.5, color="#159f94").encode(
+        y=alt.Y("added:Q", title="Gradient · 梯度"))
+    line = chart.mark_line(point=alt.OverlayMarkDef(filled=True, size=80, color="#e99436"), strokeWidth=3, color="#e99436").encode(y="gradient:Q")
+    labels = chart.mark_text(dy=-16, fontSize=14, fontWeight=600, color="#d48322").encode(y="gradient:Q", text="gradient:Q")
+    reference = alt.Chart(pd.DataFrame({"full": [runs["full"][1]["grad"]]})).mark_rule(
+        strokeDash=[5, 4], color="#8795ab").encode(y="full:Q")
+    return (bars + reference + line + labels).properties(height=220)
+
+
 def training_loop(version):
-    """One attempted update, with a fixed column for each phase across tabs."""
+    """Trace one attempted update, including the micro-batch loop when present."""
     repeats = version in ("accum", "ddp")
     k = s3.accum_steps(16, 1024, 8 if version == "ddp" else 1) if repeats else 1
     forward, backward = "logits → loss", "loss.backward()"
@@ -185,15 +262,13 @@ def training_loop(version):
             forward, backward = f"loss ÷ {k}", ".grad += g"
     labels = [("Clear · 清空", 1, "zero_grad"), ("Forward · 前向", k, forward),
               ("Backward · 反向", k, backward), ("Prepare · 準備", 1, prepare), ("AdamW · 更新", 1, update)]
-    cards = ""
-    for i, (label, count, detail) in enumerate(labels):
-        color = "#169b91" if count > 1 else "#7183a2"
-        cards += (f'<div style="flex:1 1 8rem;border-top:3px solid {color};padding:.45rem 0">'
-                  f'<b>{i + 1}　{label}</b><br>{detail}<br><strong>× {count}</strong></div>')
-    st.markdown(f'<div class="training-loop" style="display:flex;flex-wrap:wrap;gap:.75rem">{cards}</div>', unsafe_allow_html=True)
+    st.markdown('<div class="training-loop" style="container-type:inline-size;width:100%">'
+                '<style>.training-loop svg{display:block;margin:auto;max-width:940px}.training-loop svg.narrow{display:none}'
+                '@container (max-width:620px){.training-loop svg.wide{display:none}.training-loop svg.narrow{display:block;max-width:385px}}</style>'
+                + loop_svg(labels, k, False) + loop_svg(labels, k, True) + '</div>', unsafe_allow_html=True)
     if repeats:
-        st.caption(f"↻ Repeat 2 → 3 together {k} times per rank with B = 16 and T = 1,024. Use a fresh micro-batch each time. "
-                   f"每個程序重複第 2 → 3 格共 {k} 輪，每輪換一個小批次。"
+        st.caption(f"Repeat forward and backward together {k} times per rank with B = 16 and T = 1,024. Use a fresh micro-batch each time. "
+                   f"每個程序做 {k} 輪前向與反向，每輪換一個小批次。"
                    + (" DDP averages gradients on the last backward. 最後一次反向才跨程序平均梯度。" if version == "ddp" else ""))
     elif version == "speed":
         st.caption("FP16 example · An overflow skips the update. BF16 typically skips scaling. "
@@ -1267,6 +1342,12 @@ with t_s3:
     st.subheader("05 · Gradient accumulation · 梯度累積")
     chapter(9249, "Build one large batch · 合成大批次")
     training_loop("accum")
+    proof = s3.accumulation_example()
+    runs = proof["runs"]
+    st.markdown("**How the gradient builds up · 梯度如何累積**　CPU · 4 passes · 四輪小實驗")
+    st.caption("Teal bars show each contribution. The orange line tracks .grad. The dashed line is the full batch. "
+               "· 綠柱為每輪加入的梯度，橙線為累計 .grad，虛線為整批一次算出的梯度。")
+    st.altair_chart(gradient_plot(runs), width="stretch")
     st.markdown("For equally sized micro-batches, divide each mean loss by the number of micro-steps before backward. "
                 "Clear gradients once at the start and update once at the end.  \n"
                 "等大小的小批次各自已算平均。反向傳播前要再除以累積次數，整輪只清空一次梯度、更新一次權重。")
@@ -1285,8 +1366,6 @@ with t_s3:
                 "GPT-3 Small 的目標是每步約 50 萬個 token，XL 是 100 萬。重現版選 524,288。"
                 "每輪反向傳播後可重用中間結果佔用的記憶體，梯度則留下來。所有 token 仍要逐一計算。")
     chapter(9602, "Four examples, one update · 四個例子，一次更新")
-    proof = s3.accumulation_example()
-    runs = proof["runs"]
     st.markdown(f"**CPU example · CPU 例子**　`loss = (w − y)²`　`w = 1`　`y = {proof['targets']}`")
     st.dataframe(pd.DataFrame(runs["split"]), hide_index=True)
     st.caption("The gradient changes on backward. AdamW reads the final clipped value once. The next zero_grad clears the gradient "
