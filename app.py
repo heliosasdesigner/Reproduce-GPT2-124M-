@@ -1209,6 +1209,7 @@ with t_s3:
     st.dataframe(pd.DataFrame([{"decay · 衰減": g["weight_decay"], "tensors · 張量": len(g["params"]),
                                 "parameters · 參數": sum(p.numel() for p in g["params"])} for g in grouped]), hide_index=True)
     st.caption("Shape counts for V = 50,304 with tied weights counted once. No GPU timing here. · 依形狀計數，共用權重只算一次。此處未量測 GPU 時間。")
+    st.caption("See Study notes → Weight decay for a one-step CPU comparison. · 到學習筆記的「權重衰減」看一次 CPU 更新的對照。")
     with st.expander("Optimizer source · 查看分組與融合條件"):
         st.code(inspect.getsource(s3.groups) + "\n" + inspect.getsource(s3.optimizer), language="python")
 
@@ -1273,6 +1274,31 @@ with t_recipe:  # the whole video as steps to repeat, each with its check; writt
 # ---------------------------------------------------------------------------------------------------- Study notes
 with t_notes:
     st.subheader("Study notes · 學習筆記")
+    st.markdown("### Weight decay · 權重衰減")
+    chapter(8936, "Why decay weights? · 為甚麼要衰減權重？")
+    st.markdown("Weight decay is a regularizer. It gently pulls selected weights toward zero to discourage large values. "
+                "AdamW applies this separately from its gradient update, which can still move a weight away from zero.  \n"
+                "權重衰減是一種正則化方法，會把選定的權重往零拉一點，抑制權重過度增長。"
+                "AdamW 分開計算衰減與梯度更新，兩者合起來仍可能使權重的絕對值變大。")
+    decay_demo = s3.decay_example()
+    st.code("w *= 1 - lr * weight_decay  # decay term only", language="python")
+    st.markdown(f"**One CPU step · 一次 CPU 更新**  "
+                f"{decay_demo['lr']:g} × {decay_demo['wd']:g} = "
+                f"**{decay_demo['lr'] * decay_demo['wd']:.3%}**")
+    st.markdown(f"""
+| Parameter · 參數 | Gradient · 梯度 | Before · 更新前 | After · 更新後 |
+|---|---|---:|---:|
+| Matrix · 矩陣元素 | 0 | 1 | {decay_demo['matrix']:.6f} |
+| Bias · 偏置 | 0 | 1 | {decay_demo['bias']:.6f} |
+| Matrix · 矩陣元素 | `None` | 1 | {decay_demo['skipped']:.6f} |
+""")
+    st.caption("Fresh optimizer at the peak learning rate. A zero gradient isolates decay here. PyTorch skips a parameter with no gradient. "
+               "· 此例用全新的優化器，固定在峰值學習率。零梯度讓我們單看衰減效果，沒有梯度的參數則會被跳過。")
+    chapter(9014, "Parameter groups · 參數分組")
+    st.markdown("In this GPT, tensors with `p.dim() >= 2` include projection matrices and embeddings. The shared embedding counts once. "
+                "Biases and LayerNorm scales are vectors and receive zero decay. See **6 · Train like GPT-3**, step 04.  \n"
+                "這個 GPT 對投影矩陣與嵌入表套用衰減，共用的嵌入表只算一次。偏置與 LayerNorm 的縮放參數是一維向量，"
+                "衰減係數設為零。分組程式見第六個分頁第 04 步。")
     shape_box({"s4"}, "Section 4 preview · 第四節預覽")
     st.markdown("""
 | Step | Note | 筆記 |
@@ -1396,13 +1422,13 @@ into one update of the same textbook (shared weights). What each row learns is k
 **14. Karpathy uses AdamW as a black box. How does it compare with Adam and with the basic SGD in the optimisation process?** ([video 56:42]({VIDEO}&t=3402s), around 57:04; the Train tab's SGD, Adam and AdamW valley)
 All three turn the gradient into a step; they differ in how. SGD steps lr × the gradient, so one learning rate has to suit the steepest and the flattest
 weight at once. Adam keeps two running averages per weight, m (the direction, like momentum) and v (the average squared gradient; √v is its typical size),
-and steps lr·m̂/√v̂, about lr for every weight. AdamW is Adam with the weight decay taken out of that division, so every weight shrinks by the same lr·wd per step;
-in Adam the decay is added to the gradient and divided by √v̂ too, so on each step weights with big gradients barely decay. On the valley, after 100 steps
+and steps lr·m̂/√v̂, about lr for every weight. AdamW is Adam with the weight decay taken out of that division, so the decay term alone removes a fraction lr·wd of each selected weight per step.
+In Adam the decay is added to the gradient and divided by √v̂ too, so on each step weights with big gradients barely decay. On the valley, after 100 steps
 with no decay, SGD's flat weight is at 0.54 and Adam's at 2.99 (the target is 3); with wd 0.1, Adam ends at (0.48, 1.93), near the L2 minimum that SGD also reaches, and AdamW at (2.42, 1.81):
 it pulls the flat weight less and the steep weight more.
 The price is m and v: two more numbers per weight, about 1 GB for the 124M model in float32.
 三者都把梯度變成一步。SGD 每步走 lr × 梯度，一個學習率要同時遷就最陡和最平的權重。Adam 為每個權重保留 m（方向）和 v（梯度平方的平均），每步走 lr·m̂/√v̂，約 lr。
-AdamW 把權重衰減從 √v̂ 的除法裡拿出來，每個權重每步縮小同樣的 lr·wd；Adam 的衰減則加進梯度、一起被 √v̂ 除，梯度大的權重幾乎不衰減。代價是 m 和 v：124M 模型多約 1 GB。
+AdamW 把權重衰減從 √v̂ 的除法裡拿出來，衰減項每步把選定的權重往零拉回 lr·wd 的比例。Adam 的衰減則加進梯度，再由動量與平方梯度的平均值調整。代價是 m 和 v：124M 模型多約 1 GB。
 
 **15. Is the loop after the optimizer a real training loop? 50 times: zero the gradients, feed the data and labels to get the logits and the loss, backward on the loss, then the optimizer's step?** ([video 56:42]({VIDEO}&t=3402s))
 Yes, that is the order, and those four lines are the core of every training run in the video. Zero first because `loss.backward()` adds into `.grad`.

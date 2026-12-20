@@ -89,6 +89,13 @@ assert list(schedule.step) == [0, 714, 9894, 19073]
 assert math.isclose(schedule.cosine.iloc[2], .00033) and math.isclose(schedule.linear.iloc[2], .00033)
 assert math.isclose(schedule.exponential.iloc[2], math.sqrt(.0006 * .00006)) and schedule.constant.iloc[-1] == .0006
 assert not any("Not yet covered in the tabs" in m.value for m in at.tabs[7].markdown)
+notes = at.tabs[7]
+assert all(any(f"&t={t}s" in c.value for c in notes.caption) for t in (8936, 9014))
+assert any("0.006%" in m.value for m in notes.markdown)
+decay_table = next(m.value for m in notes.markdown if "After · 更新後" in m.value and "Gradient · 梯度" in m.value)
+rows = [line.split("|")[1:-1] for line in decay_table.splitlines() if line.startswith("| ")][1:]
+assert [row[1].strip() for row in rows] == ["0", "0", "`None`"]
+assert [float(row[-1]) for row in rows] == [1 - .0006 * .1, 1., 1.]
 at.button(key="s3_run").click().run()
 assert not at.exception, at.exception
 history = next(d.value for d in at.tabs[5].dataframe if "validation" in d.value)

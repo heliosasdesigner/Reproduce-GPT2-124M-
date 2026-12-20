@@ -65,6 +65,19 @@ def optimizer(model):
     return torch.optim.AdamW(groups(model), lr=PEAK, betas=(.9, .95), eps=1e-8, **({"fused": True} if fused else {}))
 
 
+def decay_example():
+    """Isolate one CPU AdamW step with fresh moments and unit entries."""
+    params = torch.nn.ParameterList([torch.ones(shape, dtype=torch.float64) for shape in [(1, 1), (1,), (1, 1)]])
+    opt = optimizer(params)
+    matrix, bias, skipped = params
+    matrix.grad = torch.zeros_like(matrix)
+    bias.grad = torch.zeros_like(bias)
+    # Leave the second matrix at grad=None. PyTorch skips this parameter.
+    opt.step()
+    return dict(lr=opt.param_groups[0]["lr"], wd=opt.param_groups[0]["weight_decay"],
+                matrix=matrix.item(), bias=bias.item(), skipped=skipped.item())
+
+
 def accum_steps(B, T, world_size):
     if min(B, T, world_size) <= 0 or TOTAL % (B * T * world_size):
         raise ValueError("The target must contain a whole number of micro-batches per rank.")
