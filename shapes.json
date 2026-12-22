@@ -749,7 +749,7 @@
   {
    "step": "s3-accum",
    "t": "2:37:12",
-   "code": "grad_accum_steps = total_batch_size // (B * T * ddp_world_size)",
+   "code": "grad_accum_steps = total_batch_size // (B * T)",
    "shape": "2**19 = 524,288; B 16, T 1,024, 1 GPU → 32",
    "en": "the reproduction approximates GPT-3 Small’s target with 32 micro-batches of (16, 1024)",
    "zh": "重現版用 32 個 (16, 1024) 小批次接近 GPT-3 Small 的目標",
@@ -786,7 +786,7 @@
    "step": "s3-ddp",
    "t": "2:57:32",
    "code": "current_position = B * T * process_rank; += B * T * num_processes",
-   "shape": "rank 3 starts at 196,608, every rank moves 524,288",
+   "shape": "rank 3 starts at 49,152, every rank moves 131,072",
    "en": "the ranks read interleaved, non-overlapping (B, T) chunks",
    "zh": "各 rank 讀交錯、不重疊的 (B, T) 區塊",
    "where": "Which tokens belong to each rank?"

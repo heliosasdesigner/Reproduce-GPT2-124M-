@@ -145,6 +145,7 @@ assert [s for s in labels[2] if "–" in s] == ["0–7", "8–15", "0–7", "8�
 assert [int(s) for s in labels[3] if s.isdigit()] == list(range(8)) + list(range(1, 9))
 assert labels[4].count("g = 4") == 2 and labels[5].count("sync") == 5 and labels[5].count("local") == 3
 assert "R0 · log 2" in labels[6] and "reset" in labels[8]
+assert "R0 · 16–23" in labels[8] and "R1 · 8–15 again" in labels[8]  # each rank resets on its own check
 assert labels[7].count("destroy group") == labels[7].count("init group") == 2
 assert labels[7].count("print mean") == labels[7].count("skip print") == 1
 cleanup = next(c.value for c in third.code if c.value.startswith("if ddp:\n    dist.init_process_group"))

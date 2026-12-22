@@ -196,16 +196,20 @@ def n_params(model):
 
 
 class DataLoaderLite:
-    def __init__(self, tokens, B, T):
-        self.tokens, self.B, self.T, self.current_position = tokens, B, T, 0
+    # Section 3 (2:57:32) adds process_rank and num_processes; the defaults give Section 1's loader.
+    def __init__(self, tokens, B, T, process_rank=0, num_processes=1):
+        self.tokens, self.B, self.T = tokens, B, T
+        self.process_rank, self.num_processes = process_rank, num_processes
+        self.current_position = B * T * process_rank
 
     def next_batch(self):
         B, T = self.B, self.T
         buf = self.tokens[self.current_position: self.current_position + B * T + 1]
         x, y = buf[:-1].view(B, T), buf[1:].view(B, T)
-        self.current_position += B * T
-        if self.current_position + (B * T + 1) > len(self.tokens):
-            self.current_position = 0
+        self.current_position += B * T * self.num_processes
+        # Each rank checks its own position, so ranks can reset at different steps.
+        if self.current_position + (B * T * self.num_processes + 1) > len(self.tokens):
+            self.current_position = B * T * self.process_rank
         return x, y
 
 

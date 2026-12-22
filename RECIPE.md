@@ -216,8 +216,8 @@ norm 起初偏高，之後穩定；後來突然飆升，表示批次有問題或
 
 ▶ [2:46:52](https://www.youtube.com/watch?v=l8pRSuU81PU&t=10012s) distributed data parallel (DDP)
 
-**Do · 做**: `torchrun --standalone --nproc_per_node=8 train_gpt2.py`; `init_process_group(backend='nccl')`; read `RANK`, `LOCAL_RANK`, `WORLD_SIZE`; `model = DDP(model, device_ids=[local_rank])`. Each process starts its loader at `B*T*rank` and steps by `B*T*world_size`. Sync gradients only on the last micro-step (`require_backward_grad_sync`), average the printed loss with `dist.all_reduce`, and let rank 0 alone log and save.\
-`torchrun --standalone --nproc_per_node=8 train_gpt2.py`；`init_process_group(backend='nccl')`；讀 `RANK`、`LOCAL_RANK`、`WORLD_SIZE`；`model = DDP(model, device_ids=[local_rank])`。每個程序的載入器從 `B*T*rank` 開始，每次前進 `B*T*world_size`。只在最後一個小步同步梯度（`require_backward_grad_sync`），印出的損失用 `dist.all_reduce` 取平均，只讓第 0 號程序記錄和存檔。
+**Do · 做**: `torchrun --standalone --nproc_per_node=8 train_gpt2.py`; `init_process_group(backend='nccl')`; read `RANK`, `LOCAL_RANK`, `WORLD_SIZE`; `model = DDP(model, device_ids=[local_rank])`. Each process starts its loader at `B*T*rank` and steps by `B*T*world_size`. Sync gradients only on the last micro-step (`require_backward_grad_sync`, set before the forward pass), average the printed loss with `dist.all_reduce`, and let rank 0 alone log and save.\
+`torchrun --standalone --nproc_per_node=8 train_gpt2.py`；`init_process_group(backend='nccl')`；讀 `RANK`、`LOCAL_RANK`、`WORLD_SIZE`；`model = DDP(model, device_ids=[local_rank])`。每個程序的載入器從 `B*T*rank` 開始，每次前進 `B*T*world_size`。只在最後一個小步同步梯度（`require_backward_grad_sync`，要在前向傳播之前設定），印出的損失用 `dist.all_reduce` 取平均，只讓第 0 號程序記錄和存檔。
 
 **Check · 檢查**: One GPU with 8× the accumulation and 8 GPUs give the same loss for the same tokens, up to floating-point noise.\
 一張 GPU 配 8 倍累積，和 8 張 GPU，對同樣的 token 得到同樣的損失（只差浮點誤差）。

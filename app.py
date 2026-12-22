@@ -354,14 +354,16 @@ def ddp_detail(step):
             box(x, 219, 174, "destroy group", color)
         box(220, 104, 216, "all-reduce · loss", a)
     elif step == "boundary":
-        h, desc = 112, "Two ranks need a full 16-input round and one extra target. A short tail triggers a shared reset."
-        box(104, 27, 192, "R0 · 0–7", a)
-        box(304, 27, 192, "R1 · 8–15", b)
-        box(422, 27, 32, "16", b)
-        arrow("M422 42V83H349", 349, 83, warn, 180)
-        box(259, 83, 178, "short tail", warn)
-        arrow("M170 83H140", 140, 83, warn, 180)
-        box(75, 83, 128, "reset", a)
+        h, desc = 132, ("33 tokens: each rank checks from its own position. Rank 0 continues at 16; "
+                        "rank 1, at 24, needs 41 tokens and returns to 8.")
+        box(110, 27, 190, "R0 · 0–7", a)
+        box(330, 27, 190, "R1 · 8–15", b)
+        arrow("M110 42V84", 110, 84, a, 90)
+        arrow("M330 42V84", 330, 84, warn, 90)
+        label(150, 63, "next")
+        label(372, 63, "reset")
+        box(110, 102, 190, "R0 · 16–23", a)
+        box(330, 102, 190, "R1 · 8–15 again", warn)
     else:
         raise ValueError(step)
     st.markdown(f'<svg class="ddp-detail" data-step="{step}" role="img" aria-label="{desc}" viewBox="0 0 440 {h}" '
@@ -1399,7 +1401,7 @@ model = GPT(GPTConfig(vocab_size=50304))   # 50,304 = 2^7 x 3 x 131. The 47 extr
 # ---------------------------------------------------------------------------------------------------- 6 · Section 3
 with t_s3:
     st.header("Section 3 · Train like GPT-3")
-    st.caption("第三節 · 設計訓練迴圈")
+    st.caption("第三節 · 像 GPT-3 一樣訓練")
     training_loop("settings")
     st.markdown("**Inside one update** · AdamW settings, clipping, learning rate and parameter groups  \n"
                 "**Scale up** · accumulation → distributed data parallel → shards  \n"
@@ -1455,8 +1457,12 @@ with t_s3:
     st.caption("熱身與餘弦衰減")
     chapter(8466, "Learning-rate schedule · 學習率排程")
     st.markdown(f"The lecture counts optimizer updates. Warm up for {s3.WARMUP:,} updates, then ease from {s3.PEAK:g} to {s3.FLOOR:g}. "
-                f"Index zero uses peak / {s3.WARMUP}. The floor is at the boundary {s3.STEPS:,}, just after the final update index.")
-    st.caption("按優化器更新次數計算。第一步就有小幅度更新，熱身後沿餘弦曲線降低學習率。每個參數組都用同一步數。")
+                f"Index zero uses peak / {s3.WARMUP}. The floor is at the boundary {s3.STEPS:,}, just after the final update index. "
+                "Every parameter group uses the same step. At 2:21 the video's code uses a short demo schedule "
+                "(warm-up 10, 50 steps in all); the values used here are set later, at about 3:19.")
+    st.caption(f"按優化器更新次數計算。先熱身 {s3.WARMUP:,} 次更新，再從 {s3.PEAK:g} 平滑降到 {s3.FLOOR:g}。"
+               f"第 0 步用峰值 / {s3.WARMUP}，最低值落在邊界 {s3.STEPS:,}，就在最後一個更新編號之後。每個參數組都用同一步數。"
+               "影片在 2:21 先用短的示範排程（熱身 10 步、共 50 步），這裡的數值要到約 3:19 才設定。")
     chapter(8519, "Apply the rate to every group · 逐組設定學習率")
     schedules = ["cosine", "constant", "linear", "exponential"]
     middle = (s3.WARMUP + s3.STEPS) // 2
@@ -1580,9 +1586,11 @@ torch.testing.assert_close(grad_b, grad_a)""", language="python")
                                for key, name in [("full", "Full batch · 整批"), ("split", "Mean · 分批平均"),
                                                  ("sum", "Missing division · 漏除"), ("clear", "Clear each time · 每輪清空")]]),
                  hide_index=True)
-    st.caption("Compare before clipping. Clipping can hide a missing division. If valid token counts differ, weight each mean by "
-               "its fraction of the total valid tokens. · 裁剪可能掩蓋漏除的錯誤，先比對原始梯度。"
-               "若各批有效 token 數不同，要按有效 token 比例加權。")
+    st.caption("Compare before clipping. Clipping can hide a missing division, and so can AdamW: its first step is about "
+               "lr × sign(gradient), so a constant scale cancels. The bug still shows in the logged loss and fully under SGD. "
+               "If valid token counts differ, weight each mean by its fraction of the total valid tokens. · "
+               "先比對裁剪前的梯度。裁剪和 AdamW 都可能掩蓋漏除：AdamW 第一步約為 lr × 梯度的正負號，固定倍數會抵消。"
+               "這個錯誤仍會出現在記錄的 loss，用 SGD 時也會完整顯現。若各批有效 token 數不同，要按有效 token 比例加權。")
     with st.expander("CPU example source · :small[查看對照程式]"):
         st.code(inspect.getsource(s3.accumulation_example), language="python")
 
@@ -1615,7 +1623,8 @@ torch.testing.assert_close(grad_b, grad_a)""", language="python")
     chapter(10356, "Backward passes per worker · 每個程序要做幾輪反向傳播")
     ddp_detail("passes")
     st.markdown("Each bar counts backward passes **per worker**. Divide 524,288 targets by 16 × 1,024 targets per pass "
-                "and by the number of workers. Eight workers each do four passes, then each updates once.")
+                "and by the number of workers. Eight workers each do four passes, then each updates once. "
+                "The chart counts passes only; measure communication time for real speed.")
     st.caption("固定每次更新的 token 總數。程序由一個增加到八個，每個程序的反向輪數從 32 降至 4。"
                "這張圖只計次數，實際速度還要量通訊時間。")
     st.code(inspect.getsource(s3.accum_steps), language="python")
@@ -1651,8 +1660,9 @@ torchrun --master-addr=127.0.0.1 --nproc-per-node=8 ddp_demo.py""", language="ba
     st.markdown("Rank 0 predicts position 8 from position 7. Rank 1 uses position 8 as its first input to predict 9. "
                 "Sharing the boundary token still gives each worker different prediction targets.")
     st.caption("箭頭由輸入 x 指向答案 y。位置 8 同時是 rank 0 的最後一個答案和 rank 1 的第一個輸入，兩邊預測的目標各不相同。")
-    st.markdown("The demo uses 32 groups of eight targets, 256 in total. With two workers, each processes 16 groups.")
-    st.caption("終端機縮小範例只有 256 個目標。下表換回影片的設定。")
+    st.markdown("The demo uses 32 groups of eight targets, 256 in total. With two workers, each processes 16 groups. "
+                "The table below switches back to the lecture's settings.")
+    st.caption("終端機範例用 32 組、每組 8 個目標，共 256 個。兩個程序各處理 16 組。下表換回影片的設定。")
     with st.expander("Demo inputs · :small[小實驗的資料分配]"):
         st.code(inspect.getsource(ddp_demo.local_batches), language="python")
     st.markdown("**Lecture offsets** · B = 16, T = 1,024, 8 workers")
@@ -1684,6 +1694,15 @@ if ddp:
                 "[no_sync()](https://docs.pytorch.org/docs/stable/generated/torch.nn.parallel.DistributedDataParallel.html#torch.nn.parallel.DistributedDataParallel.no_sync) "
                 "context around **both** operations. Only a detached loss goes into the running total.")
     st.caption("影片直接切換同步旗標。範例用 no_sync() 包住前向和反向，最後一輪才離開。記錄 loss 的副本會先 detach。")
+    st.markdown("**If you type the lecture's line, put it before the forward pass.** In the video it sits just before "
+                "`loss.backward()`. DDP also reads the flag in the forward pass, so the last micro-batch's gradients are then "
+                "not averaged and the copies drift apart without an error. build-nanogpt later moved the line above the "
+                "forward pass (\"added after video\"). `test_section3.py` checks both placements against one large batch.")
+    st.caption("若照影片寫旗標，要放在前向傳播之前。影片把它放在 loss.backward() 前一行；DDP 在前向傳播時也會讀這個旗標，"
+               "結果最後一個小批次的梯度沒有被平均，各份模型會在沒有錯誤訊息的情況下逐漸不同。build-nanogpt 之後把這行移到"
+               "前向傳播之前（註明 added after video）。test_section3.py 會用一個大批次核對兩種位置。")
+    with st.expander("The lecture's flag, placed before forward · :small[旗標的正確位置]"):
+        st.code(inspect.getsource(s3.lecture_backward), language="python")
     update = inspect.getsource(s3.train_step)
     st.code(textwrap.dedent(update[update.index("    for i,"):update.index("    if distributed:")]), language="python")
 
@@ -1691,8 +1710,11 @@ if ddp:
     chapter(11133, "Average the detached loss · 另外平均顯示用的損失")
     ddp_detail("report")
     st.markdown("For equal target counts, local mean losses of 1 and 3 give a global mean of 2. "
-                "Every worker must join this reduction. Only the final print belongs inside the rank 0 condition.")
-    st.caption("兩邊有效目標數相同時，平均損失是 2。每個程序都要參與 all_reduce，只讓 rank 0 呼叫會卡住。")
+                "Every worker must join this reduction; if only rank 0 calls it, the run hangs. Only the final print belongs "
+                "inside the rank 0 condition. The lecture uses `ReduceOp.AVG`, which only NCCL supports, so the CPU demo "
+                "(Gloo) sums and then divides by the number of workers.")
+    st.caption("兩邊有效目標數相同時，局部平均損失 1 和 3 的全域平均是 2。每個程序都要參與 all_reduce，只讓 rank 0 呼叫會卡住。"
+               "只有最後的 print 放在 rank 0 的條件裡。影片用 ReduceOp.AVG，但只有 NCCL 支援；CPU 範例用 Gloo，所以先加總再除以程序數。")
     st.code(textwrap.dedent(update[update.index("    if distributed:"):update.index("    norm =")]), language="python")
     chapter(11230, "Count work across all ranks · 全部程序的吞吐量")
     st.markdown("For one complete update, global tokens/s = `B × T × WORLD_SIZE × K / elapsed_seconds`. "
@@ -1727,7 +1749,8 @@ finally:
     st.markdown("Each worker [releases its communication resources](https://docs.pytorch.org/docs/stable/distributed.html#shutdown) "
                 "after the last use. Python also runs `finally` when an exception leaves `try`. "
                 "A missing worker can still leave peers waiting in a collective. "
-                "Plain Python skips group setup and cleanup. Even a one-worker torchrun creates and closes a group here.")
+                "Plain Python skips group setup and cleanup. Even a one-worker torchrun creates and closes a group here. "
+                "Closing the group does not clear gradients or delete the model.")
     st.caption("每個程序用完後都要釋放通訊資源。一般 Python 例外離開 try 時仍會執行 finally。若有程序缺席，"
                "其他程序仍可能卡在通訊。直接跑 Python 會略過建組和清理。這裡用 torchrun 啟動一個程序也要清理。"
                "清理群組不會清空梯度或刪除模型。")
@@ -1741,21 +1764,31 @@ finally:
     st.markdown("### H · Check the last slice")
     chapter(11341, "Compare the same examples · 單卡與多卡讀到相同的資料嗎？")
     ddp_detail("boundary")
-    st.markdown("Try a stream of **25 tokens** with two workers reading eight inputs each. "
-                "One full round needs 17 tokens. Starting at 16 leaves only nine. A loader that wraps the group "
-                "together restarts both workers, while a single worker could still use positions 16–23.")
-    st.caption("兩個程序合計要讀 16 個輸入，另加最後一個答案。尾端只剩 9 個 token 時，單卡還能讀一批，"
-               "多卡若一起重頭讀，兩種跑法就會看到不同資料。先比對每個目標的位置，再比較 loss。")
-    st.markdown("The terminal demo uses exactly 257 tokens for 256 predictions. Run it with one and two workers "
-                "and compare the reported loss and pre-clip norm within floating-point tolerance.")
-    st.caption("終端機範例剛好用完整段資料，沒有尾段重設的差異。可以核對 loss 和裁剪前範數，容許浮點運算誤差。")
+    st.markdown("Two workers read eight inputs each, so one round needs 16 inputs plus one last target (17 tokens). "
+                "After each batch, **every worker checks from its own position** whether another whole round still fits, "
+                "and if not returns to its own start (`B × T × rank`). With a stream of **33 tokens**, rank 0 at 16 needs "
+                "33 and continues; rank 1 at 24 needs 41, so it returns to 8 and reads 8–15 again. The workers are now out "
+                "of step, and one worker alone would have read different examples. Compare target positions before comparing loss.")
+    st.caption("兩個程序各讀 8 個輸入，一輪要 16 個輸入加最後一個答案（17 個 token）。每讀完一批，每個程序都從自己的位置判斷"
+               "下一整輪是否還放得下；放不下就回到自己的起點（B × T × rank）。資料有 33 個 token 時，rank 0 在 16，需要 33，可以繼續；"
+               "rank 1 在 24，需要 41，於是回到 8，再讀一次 8–15。兩個程序因此不同步，單卡讀到的樣本也不一樣。先比對目標位置，再比較 loss。")
+    with st.expander("The lecture's rank-aware DataLoaderLite · :small[按 rank 分配的資料載入器]"):
+        st.code(inspect.getsource(DataLoaderLite), language="python")
+    st.markdown("The terminal demo slices with `rank_window`, using exactly 257 tokens for 256 predictions, so no reset "
+                "happens. (The lecture's loader would need 8 × (workers − 1) spare tokens, because the last rank checks from "
+                "further along.) Run it with one and two workers and compare the reported loss and pre-clip norm within "
+                "floating-point tolerance.")
+    st.caption("終端機範例用 rank_window 切資料，257 個 token 剛好預測 256 次，不會重設。（影片的載入器要多留 8 × (程序數 − 1) "
+               "個 token，因為最後一個 rank 從更後面的位置判斷。）用一個和兩個程序執行，核對 loss 和裁剪前範數，容許浮點運算誤差。")
 
     st.subheader("07 · Token shards")
     st.caption("分片讀取")
     chapter(11421, "From documents to batches · 從文件到批次")
     st.markdown("Insert a boundary before each document, check that IDs fit in uint16 before storage, then read batches as long indices. "
-                "Reserve the first shard for validation and move all ranks to the next shard together.")
-    st.caption("文件前加上邊界記號，確認編號能存入 uint16。讀取時轉成 long，保留第一個分片做驗證。所有程序應同時換片。")
+                "Reserve the first shard for validation. Each rank moves to the next shard when its own position runs out, "
+                "so ranks can switch at different steps.")
+    st.caption("文件前加上邊界記號，確認編號能存入 uint16。讀取時轉成 long，保留第一個分片做驗證。"
+               "每個程序依自己的位置判斷何時換片，所以各程序換片的步數可能不同。")
     with st.expander("Synthetic IDs and split · :small[人造編號與切分]"):
         st.code(inspect.getsource(s3.example), language="python")
 

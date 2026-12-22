@@ -150,6 +150,19 @@ def rank_window(rank, world_size, B, T, micro):
     return start, start + B * T  # input interval [start, stop), with one extra token for y
 
 
+def lecture_backward(model, batches, flag_before_forward=True):
+    """The lecture's sync flag. DDP reads it in forward too, so set it before the forward pass."""
+    for i, (x, y) in enumerate(batches):
+        last = i + 1 == len(batches)
+        if flag_before_forward:
+            model.require_backward_grad_sync = last  # build-nanogpt's placement, "added after video"
+        _, loss = model(x, y)
+        loss = loss / len(batches)
+        if not flag_before_forward:
+            model.require_backward_grad_sync = last  # the video's placement: the last pass is not averaged
+        loss.backward()
+
+
 def train_step(model, opt, batches, step):
     """Each micro-batch has the same number of targets. DDP averages gradients across ranks."""
     model.train()
@@ -164,6 +177,7 @@ def train_step(model, opt, batches, step):
             total += loss.detach()
             loss.backward()
     if distributed:
+        # The lecture uses ReduceOp.AVG, which only NCCL supports; Gloo (the CPU demo) needs SUM, then divide.
         dist.all_reduce(total, op=dist.ReduceOp.SUM)
         total /= dist.get_world_size()
     norm = torch.nn.utils.clip_grad_norm_(model.parameters(), 1., error_if_nonfinite=True)

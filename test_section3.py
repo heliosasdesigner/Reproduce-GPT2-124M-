@@ -15,7 +15,7 @@ from torch.nn.parallel import DistributedDataParallel as DDP
 
 import section3 as s
 from ddp_demo import local_batches
-from gpt2_model import GPT, GPTConfig
+from gpt2_model import GPT, GPTConfig, DataLoaderLite
 
 
 def check_math():
@@ -147,6 +147,73 @@ def check_launcher():
     print("Python, torchrun with one worker, and two Gloo workers agree on loss and pre-clip norm.")
 
 
+def check_loader():
+    # The rank-aware DataLoaderLite (2:57:32) reads rank_window's slices; 8 * 7 spare tokens keep rank 7 from resetting early.
+    tokens = torch.arange(257 + 8 * 7)
+    for world in (1, 2, 8):
+        for rank in range(world):
+            loader = DataLoaderLite(tokens, 1, 8, rank, world)
+            for micro in range(32 // world):
+                x, y = loader.next_batch()
+                start, stop = s.rank_window(rank, world, 1, 8, micro)
+                assert x.flatten().tolist() == list(range(start, stop)) and y[0, -1].item() == stop
+    # Each rank checks its own position: with 33 tokens rank 0 continues at 16 while rank 1 returns to 8.
+    for n, starts in [(25, [0, 8]), (33, [16, 8]), (41, [16, 24])]:
+        second = []
+        for rank in range(2):
+            loader = DataLoaderLite(torch.arange(n), 1, 8, rank, 2)
+            loader.next_batch()
+            second.append(loader.next_batch()[0][0, 0].item())
+        assert second == starts, (n, second)
+
+
+def check_ddp_rules(rank, world, rendezvous):
+    torch.set_num_threads(1)
+    dist.init_process_group("gloo", init_method=rendezvous, rank=rank, world_size=world)
+    try:
+        # The sync flag: set before forward (build-nanogpt after the video) matches one big batch;
+        # set before backward (the video) leaves the last pass unaveraged, so the ranks drift apart.
+        for before_forward in (True, False):
+            reference, batches, _ = s.example()
+            model = DDP(s.example()[0])
+            x, y = (torch.cat(z) for z in zip(*batches))
+            reference(x, y)[1].backward()
+            s.lecture_backward(model, batches[rank::world], before_forward)
+            error = max((p.grad - q.grad).abs().max().item() for p, q in zip(model.parameters(), reference.parameters()))
+            if before_forward:
+                assert error < 2e-6, f"flag before forward: gradient error {error:.2e}"
+            else:
+                assert error > 1e-3, f"flag before backward now matches ({error:.2e}): the warning is out of date"
+        # train_step all-reduces gradients once per update, however many micro-batches it runs.
+        def counted(model):
+            calls = []
+            def hook(state, bucket):
+                calls.append(1)
+                return dist.all_reduce(bucket.buffer().div_(world), async_op=True).get_future().then(lambda f: f.value()[0])
+            model.register_comm_hook(None, hook)
+            return calls
+        _, batches, _ = s.example()
+        model = DDP(s.example()[0])
+        step_calls = counted(model)
+        s.train_step(model, s.optimizer(model), batches[rank::world], 0)
+        one = DDP(s.example()[0])
+        one_calls = counted(one)
+        one(*batches[rank])[1].backward()
+        assert len(batches[rank::world]) > 1 and len(step_calls) == len(one_calls) > 0, (len(step_calls), len(one_calls))
+    finally:
+        dist.destroy_process_group()
+
+
+def check_cleanup(rank, world, port):
+    # ddp_demo.main() must close its process group on every rank.
+    os.environ.update(RANK=str(rank), LOCAL_RANK=str(rank), WORLD_SIZE=str(world),
+                      MASTER_ADDR="127.0.0.1", MASTER_PORT=str(port))
+    torch.set_num_threads(1)
+    import ddp_demo
+    ddp_demo.main()
+    assert not dist.is_initialized(), f"rank {rank} left its process group open"
+
+
 def compare_step(rank, world, rendezvous):
     if world > 1:
         torch.set_num_threads(1)
@@ -193,3 +260,12 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as d:
         mp.spawn(compare_step, args=(2, (Path(d) / "store").as_uri()), nprocs=2)
     print("Two Gloo ranks match one large CPU batch on loss, pre-clip norm, gradients and updated weights")
+    check_loader()
+    with tempfile.TemporaryDirectory() as d:
+        mp.spawn(check_ddp_rules, args=(2, (Path(d) / "store").as_uri()), nprocs=2)
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    mp.spawn(check_cleanup, args=(2, port), nprocs=2)
+    print("Rank-aware loader resets per rank; sync flag before forward matches one batch, before backward does not; "
+          "one gradient all-reduce per update; every rank closes its group")
