@@ -1413,7 +1413,7 @@ with t_s3:
     st.caption("依影片順序（2:14:55 – 2:46:52）：01 AdamW 超參數 → 02 梯度裁剪 → 03 學習率排程 → "
                "04 批次大小排程（略過）、權重衰減、融合 AdamW → 05 梯度累積。下一個分頁：7 · 資料平行（DDP）。")
     st.caption("Lecture settings and local CPU experiments are labelled separately. · 影片設定與本機 CPU 實驗分開標示。")
-    shape_box({"s3-adamw", "s3-clip", "s3-lr", "s3-decay", "s3-accum"}, "Section 3 · Training settings · 第三節 · 訓練設定")
+    shape_box({"s3-adamw", "s3-clip", "s3-lr", "s3-decay", "s3-accum"}, "every reshape in this tab · 本頁的每個形狀")
 
     st.subheader("01 · AdamW hyperparameters")
     st.caption("AdamW 超參數")
@@ -1623,7 +1623,7 @@ with t_ddp:
                 "Next: **8 · Data and evaluation**.")
     st.caption("依影片順序（2:46:52 – 3:10:21）：A 啟動 → B 每個程序的反向輪數 → C 分配資料 → D 多讀一個 token → "
                "E 平均梯度 → F 何時同步 → G rank 0 印甚麼 → G2 關閉程序群組 → H 最後一段資料。上一個分頁：6 · 訓練設定；下一個：8 · 資料與評估。")
-    shape_box({"s3-ddp"}, "Section 3 · DDP · 第三節 · 資料平行")
+    shape_box({"s3-ddp"}, "every reshape in this tab · 本頁的每個形狀")
 
     st.subheader("06 · Distributed data parallel")
     st.caption("分散式資料平行")
@@ -1824,7 +1824,7 @@ with t_eval:
                 "checkpoints → **09** HellaSwag scoring, then the long run. Previous: **7 · Data parallel (DDP)**.")
     st.caption("依影片順序（3:10:21 – 3:43:05）：07 分片讀取 → 08 驗證、取樣與存檔 → 09 HellaSwag 評分，然後開始長時間訓練。"
                "上一個分頁：7 · 資料平行（DDP）。")
-    shape_box({"s3-data", "s3-eval", "s3-hella"}, "Section 3 · Data and evaluation · 第三節 · 資料與評估")
+    shape_box({"s3-data", "s3-eval", "s3-hella"}, "every reshape in this tab · 本頁的每個形狀")
 
     st.subheader("07 · Token shards")
     st.caption("分片讀取")
