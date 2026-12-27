@@ -1826,9 +1826,45 @@ with t_eval:
                "上一個分頁：7 · 資料平行（DDP）。")
     shape_box({"s3-data", "s3-eval", "s3-hella"}, "every reshape in this tab · 本頁的每個形狀")
 
-    st.subheader("07 · Token shards")
-    st.caption("分片讀取")
-    chapter(11421, "From documents to batches · 從文件到批次")
+    st.subheader("07 · Datasets and token shards")
+    st.caption("資料集與分片讀取")
+    chapter(11421, "Which data: GPT-2, GPT-3, FineWeb-Edu · 用甚麼資料")
+    st.markdown("""
+| Dataset · 資料集 | Made by · 出處 | What it is · 內容 | Released? · 有公開嗎 |
+|---|---|---|---|
+| WebText | OpenAI, GPT-2 (2019) | Pages linked from Reddit posts with at least 3 karma, 40 GB. :small[Reddit 上至少 3 karma 的貼文所連結的網頁，40 GB。] | No. [OpenWebText](https://huggingface.co/datasets/Skylion007/openwebtext) is an open copy, 8,013,769 documents. :small[沒有。OpenWebText 是開放的仿製版。] |
+| GPT-3 mix | OpenAI, GPT-3 (2020) | Filtered Common Crawl, WebText2, two book sets and Wikipedia. :small[過濾後的 Common Crawl、WebText2、兩套書籍和維基百科。] | No. :small[沒有。] |
+| RedPajama / SlimPajama | Together, Cerebras (2023) | Common Crawl, C4, GitHub, books, arXiv, Wikipedia, StackExchange. SlimPajama is the cleaned, deduplicated 627B-token version. :small[SlimPajama 是清理並去重後的 6,270 億 token 版本。] | Yes. :small[有。] |
+| FineWeb | Hugging Face (2024) | Common Crawl filtered for quality, 15T tokens. :small[按品質過濾的 Common Crawl，15 兆 token。] | Yes, ODC-By. :small[有。] |
+| **FineWeb-Edu** | Hugging Face (2024) | The educational part of FineWeb, picked by a classifier trained on Llama 3 70B's ratings: 1.3T tokens (5.4T with a looser cut). :small[FineWeb 的教育內容，由學了 Llama 3 70B 評分的分類器挑出：1.3 兆 token（放寬標準則 5.4 兆）。] | Yes, ODC-By. **The video uses its `sample-10BT`: 10B tokens, saved as 100 shards of 100M.** :small[有。影片用 sample-10BT：100 億 token，存成 100 個各 1 億 token 的分片。] |
+""")
+    with st.expander("Datasets since the video, free and paid · :small[影片之後的資料集：免費與付費]"):
+        st.markdown("""The video is from June 2024. Checked 2026-12-27 on each dataset's own page. All of these are free to download.
+Most are built from Common Crawl, whose terms of use also apply.
+
+| Dataset | Who, when | What it is | Size | Licence |
+|---|---|---|---|---|
+| [DCLM-baseline 1.0](https://huggingface.co/datasets/mlfoundations/dclm-baseline-1.0) | DataComp-LM, Jun 2024 | Common Crawl filtered by a quality classifier. :small[用品質分類器過濾的 Common Crawl。] | about 4T tokens | CC-BY-4.0 |
+| [Common Corpus](https://huggingface.co/datasets/PleIAs/common_corpus) | Pleias, Nov 2024 | Public-domain or openly licensed text in many languages. :small[公有領域或開放授權的多語文本。] | 2.27T tokens | per document |
+| [FineWeb-2](https://huggingface.co/datasets/HuggingFaceFW/fineweb-2) | Hugging Face, Dec 2024 | FineWeb's pipeline run for 1,000+ languages. :small[把 FineWeb 的流程用在一千多種語言。] | 20 TB, about 5B documents | ODC-By |
+| [Common Pile v0.1](https://huggingface.co/common-pile) | EleutherAI and partners, Jun 2025 | Openly licensed and public-domain text from 30 sources. :small[30 個來源的開放授權與公有領域文本。] | 8 TB | per source |
+| [Nemotron-CC v2](https://huggingface.co/datasets/nvidia/Nemotron-CC-v2) | NVIDIA, Aug 2025 | English Common Crawl plus synthetic rewrites. :small[英文 Common Crawl 加上模型改寫的合成文本。] | 3.36T tokens (English web part) | NVIDIA data agreement; accept it to download :small[需先同意 NVIDIA 的條款] |
+| [FinePDFs](https://huggingface.co/datasets/HuggingFaceFW/finepdfs) | Hugging Face, Sep 2025 | Text taken out of PDFs, 1,733 languages. :small[從 PDF 取出的文字。] | about 3T tokens | ODC-By |
+| [Dolma 3 mix](https://huggingface.co/datasets/allenai/dolma3_mix-6T-1025-7B) | Ai2, late 2025 | The data Olmo 3 was trained on. :small[Olmo 3 的訓練資料。] | about 6T tokens | ODC-By |
+| [FineTranslations](https://huggingface.co/datasets/HuggingFaceFW/finetranslations) | Hugging Face, Jan 2026 | FineWeb-2 text translated into English. :small[把 FineWeb-2 的文字譯成英文。] | over 1T tokens, 500+ languages | ODC-By |
+| [The Stack v3](https://huggingface.co/datasets/HuggingFaceCode/stack-v3-train) | Hugging Face and BigCode, 2026 | Source code under permissive licences only. :small[只收寬鬆授權的原始碼。] | about 3.6T tokens | ODC-By; each file keeps its own licence |
+
+**Paid data.** Large labs also pay for text they cannot simply crawl. Reported deals: Google pays Reddit about US$60M a year (2024);
+OpenAI pays News Corp about US$250M over five years (2024). Smaller buyers use marketplaces such as [Datarade](https://datarade.ai),
+[Opendatabay](https://www.opendatabay.com), [Defined.ai](https://www.defined.ai) and [Troveo](https://www.troveo.ai) (video).
+Cloudflare [bought](https://www.cloudflare.com/press/press-releases/2026/cloudflare-strengthens-content-offering-to-ai-companies-with-acquisition-of-human-native/)
+the UK marketplace Human Native on 15 January 2026. Prices are quoted per deal, not listed. Paid data buys a clear licence or a special
+domain; a GPT-2-sized run does not need it.""")
+        st.caption("影片是 2024 年 6 月的；2026-12-27 逐一查過各資料集的頁面。上表全部免費下載；多數來自 Common Crawl，也要遵守它的使用條款。"
+                   "付費資料：大公司會付錢買爬不到的文字。據報導，Google 每年付 Reddit 約 6,000 萬美元（2024），OpenAI 五年付 News Corp 約 2.5 億美元（2024）。"
+                   "較小的買家用資料市集，例如 Datarade、Opendatabay、Defined.ai、Troveo（影片）。Cloudflare 在 2026 年 1 月 15 日買下英國的市集 Human Native。"
+                   "價格按每筆交易報價，沒有公開價目。付費資料買的是清楚的授權或特定領域；GPT-2 這種規模用不到。")
+    chapter(11655, "From documents to shards · 從文件到分片")
     st.markdown("Insert a boundary before each document, check that IDs fit in uint16 before storage, then read batches as long indices. "
                 "Reserve the first shard for validation. Each rank moves to the next shard when its own position runs out, "
                 "so ranks can switch at different steps.")
