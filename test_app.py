@@ -186,7 +186,9 @@ assert paths["before clip"].tolist() == [1.25, 1.25, 5., -.25]
 assert paths["updated w"][0] == paths["updated w"][1] < 1 < paths["updated w"][3]
 assert not any("Not yet covered in the tabs" in m.value for m in at.tabs[9].markdown)
 notes = at.tabs[9]
-assert all(any(f"&t={t}s" in c.value for c in notes.caption) for t in (8936, 9014))
+assert all(any(f"&t={t}s" in c.value for c in notes.caption) for t in (8936, 9014, 12402, 12449, 13125))
+assert any("sample_rng" in m.value for m in notes.markdown) and any("use_compile = False" in m.value for m in notes.markdown), "notes on sample_rng and compile missing"
+assert any("eager_model(xgen)" in b.value for b in notes.code) and any("generator=sample_rng" in b.value for b in notes.code), "notes code missing"
 assert any("0.006%" in m.value for m in notes.markdown)
 decay_table = next(m.value for m in notes.markdown if "After · :small[更新後]" in m.value and "Gradient · :small[梯度]" in m.value)
 rows = [line.split("|")[1:-1] for line in decay_table.splitlines() if line.startswith("| ")][1:]
