@@ -1879,6 +1879,29 @@ domain; a GPT-2-sized run does not need it.""")
     st.markdown("Use eval mode and no gradients on the same held-out batches. Give sampling its own random generator. "
                 "A restart also needs the optimizer, step, RNG states and each loader position alongside the model and configuration.")
     st.caption("驗證時停用梯度並固定批次，取樣使用獨立的亂數產生器。若要接續訓練，除了模型與設定，還要保存優化器、步數、亂數狀態與各載入器位置。")
+    st.markdown("**When to reset the validation loader · 何時重設驗證載入器.** " + 'Reset the validation loader at the start of every evaluation: at step 0, then every 100 steps in the video (every 250 in the final code), and at the last step. `val_loader.reset()` goes back to the start of the validation shard, so every check reads the same 20 batches and two validation losses differ only because the model changed. Without it, each check would read the next 20 batches, and the number would move with the data as well as the model. The training loader is never reset; it keeps moving forward.')
+    st.caption('每次評估開始時重設驗證載入器：第 0 步、之後影片每 100 步（最終程式每 250 步）、以及最後一步。val_loader.reset() 回到驗證分片的開頭，所以每次都讀同樣的 20 批，兩次驗證損失的差別只來自模型改變。不重設的話，每次會讀下一組 20 批，數字會同時隨資料和模型變動。訓練載入器從不重設，一直往前讀。')
+    st.code('if step % 250 == 0 or last_step:        # step 0 included\n    model.eval()\n    val_loader.reset()                   # the same 20 batches every time\n    with torch.no_grad():                # measure only: no backward, no update\n        val_loss = 0.0\n        for _ in range(20):\n            x, y = val_loader.next_batch()\n            logits, loss = model(x.to(device), y.to(device))\n            val_loss += loss.detach() / 20\n    if ddp:\n        dist.all_reduce(val_loss, op=dist.ReduceOp.AVG)   # one number for all GPUs\n    if master_process:\n        log(f"{step} val {val_loss.item():.4f}")         # the video writes log.txt\n    model.train()', language="python")
+    st.markdown("""**What the run reports · 訓練時看甚麼.** The final code prints a line per step and writes `log.txt`; the video plots it in Section 4.
+
+| Value · 數值 | When (final code) · 何時 | How it is made · 怎麼算 | What a problem looks like · 出問題時 |
+|---|---|---|---|
+| `train loss` | every step | Mean over the micro-steps, then averaged across GPUs. :small[先在各微步取平均，再跨 GPU 平均。] | NaN, or a sudden jump. :small[變成 NaN 或突然跳高。] |
+| `lr` | every step | `get_lr(step)`: warmup, then cosine decay. :small[暖身後餘弦遞減。] | Not following the schedule. :small[沒有照排程走。] |
+| `norm` | every step | Gradient norm returned by `clip_grad_norm_`, before clipping. :small[裁剪前的梯度範數。] | Spikes, or a steady climb. :small[突刺，或持續上升。] |
+| `dt (ms)` | every step | Wall time of the step, after `torch.cuda.synchronize()`. :small[等 GPU 做完再計時。] | Slower steps you did not expect. :small[意料之外變慢。] |
+| `tok/sec` | every step | B × T × micro-steps × GPUs ÷ dt. :small[每秒處理的 token 數。] | A drop: something else is using the GPU. :small[下降：GPU 被別的工作佔用。] |
+| `val loss` | step 0, every 250, last | Reset, 20 batches, no gradients, averaged across GPUs. :small[重設、20 批、不算梯度、跨 GPU 平均。] | Rises while train loss falls: overfitting (a risk over many epochs). :small[訓練損失降、驗證損失升：過度擬合（多個 epoch 時才明顯）。] |
+| `HellaSwag` | every 250, last | Share of questions right, picking the ending with the lowest mean loss (see 09). :small[答對題數的比例；選平均損失最低的結尾（見 09）。] | Stuck near 25%, which is chance. :small[停在 25% 左右，等於亂猜。] |
+| `samples` | every 250 (not step 0), last | Text from a fixed prompt, with its own generator. :small[固定開頭生成文字，用獨立的亂數產生器。] | Still garbled late in the run. :small[後段仍然不通。] |
+| `checkpoint` | every 5,000, last | Model weights, config, step and val loss. :small[模型權重、設定、步數與驗證損失。] | None: it is for resuming and evaluating later. :small[不是警示，是給之後接續或評估用。] |
+
+**Worth adding, not in the video · 影片沒有、值得加上的**
+
+- Optimizer state, RNG states and loader position in the checkpoint. The final code's own comment suggests the first two; without them a restart is not the same run. :small[檢查點加入優化器狀態、亂數狀態和載入器位置。最終程式的註解也建議前兩項；少了它們，接續訓練就不是同一次訓練。]
+- Peak GPU memory, `torch.cuda.max_memory_allocated()`: how close B is to the limit. :small[GPU 記憶體峰值：看 B 離上限還有多遠。]
+- MFU, the share of the GPU's peak FLOPS the run uses: about 6 × parameters × tok/sec ÷ peak. nanoGPT prints it. :small[MFU：實際用到 GPU 峰值運算量的比例，約 6 × 參數量 × tok/sec ÷ 峰值。nanoGPT 會印出。]
+""")
     st.caption("Local check · 1 block, 8 invented IDs, 4 equal micro-batches per update, 2 held-out batches. No checkpoint is written. "
                "· 本機小實驗只用一個區塊、八個人造 ID，每次更新累積四個小批次，另留兩批驗證，不寫入檢查點。")
     demo = s3.run_example() if st.button("Run 8 CPU updates and score 4 endings · 執行八步並評分", key="s3_run") else None

@@ -116,6 +116,8 @@ assert len(third.subheader) == 9 and "AdamW" in third.subheader[0].value and "He
 assert all(any(f"&t={t}s" in c.value for c in third.caption) for t in [8095, 8239, 8466, 8519, 8781, 9249, 9602, 10012, 10120, 10219, 10356, 10499, 10594, 10652, 10792, 10865, 10948, 10982, 11133, 11230, 11247, 11303, 11341, 11421, 11655, 12190, 12503])
 data = [m.value for m in at.tabs[7].markdown]  # step 07: the video's datasets, then the ones since
 assert any("`sample-10BT`" in v and "WebText" in v for v in data) and any("Checked 2026-12-27" in v and "**Paid data.**" in v for v in data), "dataset tables missing"
+assert any("`val_loader.reset()`" in v for v in data) and any("| `tok/sec` |" in v and "| `val loss` |" in v for v in data), "step 08 reset note or log table missing"
+assert any("val_loader.reset()" in b.value for b in at.tabs[7].code), "step 08 eval code has no reset"
 assert set().union(*(boxes[i]["where"] for i in (5, 6, 7))) == {r["where"] for r in json.loads((here / "shapes.json").read_text())["rows"] if r["step"].startswith("s3-")}
 assert all(len(boxes[i]) for i in (5, 6, 7)) and set(boxes[8]["where"]).isdisjoint(set().union(*(boxes[i]["where"] for i in (5, 6, 7))))
 schedule = next(d.value for d in third.dataframe if "exponential" in d.value)
