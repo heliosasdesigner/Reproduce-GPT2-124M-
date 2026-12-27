@@ -15,7 +15,9 @@ The app uses English headings and explanations with Traditional Chinese captions
 | 3 · Sample | See the prompt's tokens and the real next-token probabilities, then use top-k sampling from OpenAI's model and from an untrained one. |
 | 4 · Train | Preview batches from tiny Shakespeare. Train with B = 4 and T = 32, compare repeated and fresh batches, and verify the first AdamW update on one attention weight. Check weight tying, initialisation and residual scaling. |
 | 5 · Optimization | Section 2 as a ladder, one change at a time: float32 and honest timing, TF32, bfloat16 autocast, `torch.compile`, flash attention, vocab 50,304. Each rung has its code, commented, and a button that measures its mechanism here. |
-| 6 · Train like GPT-3 | Follow nine topics from AdamW settings and clipping to gradient accumulation, data parallelism and evaluation. Compare cosine, constant, linear and exponential learning rates. Run the two MSE examples in order to see why four equal micro-batches need a factor of 1/4. Run eight tiny CPU updates and score four invented endings. |
+| 6 · Training settings | Section 3 in the video's order, with GPT-3's settings as the reference: AdamW hyperparameters, gradient clipping, the learning-rate schedule (compare cosine, constant, linear and exponential), the skipped batch-size schedule, weight decay and fused AdamW, then gradient accumulation. Run the two MSE examples in order to see why four equal micro-batches need a factor of 1/4. |
+| 7 · Data parallel (DDP) | One process per GPU: launch, splitting the data, averaging gradients, when to synchronize, what rank 0 prints and closing the process group, each with a diagram. |
+| 8 · Data and evaluation | Token shards, validation, sampling and checkpoints, and scoring four endings. Run eight tiny CPU updates and score four invented endings. |
 | Recipe | Follow the steps and checks for all four sections. |
 | Study notes | Review questions and preview the shapes in Section 4. |
 
@@ -25,7 +27,7 @@ The **5 · Optimization** tab covers Section 2 as a ladder of six rungs, each ke
 
 The Optimization tab also traces autocast operation by operation on your device (which operations run in 16 bits and which stay float32), shows where each piece of mixed-precision code goes, and trains 10 steps under `steplog.py`, which writes one line per step (loss, dt, tokens/s) to a JSON-lines file and flags a wrong starting loss, a NaN loss (the run stops), the warm-up step and a slow step. Use it in your own loop with `log.start()` and `log.end(step, loss)`; `python steplog.py` runs its self-check.
 
-The **6 · Train like GPT-3** example runs on invented token IDs with a one-block model. Run `python section3.py` to reproduce the trace. Run `python test_section3.py` for the numerical checks and a comparison of one batch against two local Gloo processes. The example uses CPU gradients and makes no estimate of multi-GPU speed or benchmark accuracy.
+The Section 3 example (tabs 6–8) runs on invented token IDs with a one-block model. Run `python section3.py` to reproduce the trace. Run `python test_section3.py` for the numerical checks and a comparison of one batch against two local Gloo processes. The example uses CPU gradients and makes no estimate of multi-GPU speed or benchmark accuracy.
 
 The **Recipe** tab (`RECIPE.md`) turns all four sections of the video into steps to repeat, on GPT-2 or on another open-weight model, each with how to check it and what usually goes wrong, and ends with Karpathy's checks in one list.
 

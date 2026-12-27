@@ -44,10 +44,10 @@ assert not re.search(r"^\s*(from|import) transformers", (here / "app.py").read_t
 
 at = AppTest.from_file("app.py", default_timeout=900).run()
 assert not at.exception, at.exception
-assert [t.label for t in at.tabs] == ["1 · Target", "2 · Model", "3 · Sample", "4 · Train", "5 · Optimization", "6 · Train like GPT-3", "Recipe · 做法", "Study notes · 筆記"]
+assert [t.label for t in at.tabs] == ["1 · Target", "2 · Model", "3 · Sample", "4 · Train", "5 · Optimization", "6 · Training settings", "7 · Data parallel (DDP)", "8 · Data and evaluation", "Recipe · 做法", "Study notes · 筆記"]
 # A forward/backward pair repeats together. Clearing, preparing and updating stay outside.
-charts = [[m.value for m in tab.markdown if 'class="training-loop"' in m.value] for tab in at.tabs[3:6]]
-assert list(map(len, charts)) == [1, 1, 3]
+charts = [[m.value for m in tab.markdown if 'class="training-loop"' in m.value] for tab in at.tabs[3:7]]
+assert list(map(len, charts)) == [1, 1, 2, 1]
 for chart, passes, phase in zip(sum(charts, []), [1, 1, 1, 32, 4],
                                 ["loss.backward()", "unscale → clip", "clip → set LR", "loss ÷ 32", "loss ÷ 4"]):
     diagrams = ET.fromstring(chart).findall("svg")
@@ -67,6 +67,16 @@ assert all(s in intro for s in ("Sections 1–3", "A100", "T4")), intro
 assert any("第一至三節" in c.value and "跟著影片" in c.value for c in at.caption)
 assert all(not re.search("[一-龯]", h.value) for h in [*at.header, *at.subheader])
 assert all(not re.search(r"^#{1,3} .*[一-龯]", m.value, re.M) for m in at.markdown)
+class Joined:  # Section 3's three tabs read in order, as one
+    def __init__(self, tabs): self.tabs = tabs
+    def __getattr__(self, name): return [x for tab in self.tabs for x in getattr(tab, name)]
+third = Joined(at.tabs[5:8])
+assert [[h.value[:2] for h in tab.subheader] for tab in at.tabs[5:8]] == [["01", "02", "03", "04", "05"], ["06"], ["07", "08", "09"]]
+# Each tab's video links run forward in time, so the steps follow the lecture's order
+for tab in at.tabs[5:8]:
+    times = [int(t) for c in tab.caption for t in re.findall(r"&t=(\d+)s", c.value)]
+    starts = [times[0]] + [t for t in times[1:] if t != 10594]  # G2 looks back to the exit warning shown at 2:56:34
+    assert starts == sorted(starts), starts
 assert any(h.value == "05 · Gradient accumulation" for h in at.tabs[5].subheader)
 assert any(c.value == "梯度累積" for c in at.tabs[5].caption)
 assert any("Overfit one batch" in m.value and "Karpathy's checks, in one list" in m.value for m in at.markdown), "the Recipe tab is empty"
@@ -99,19 +109,20 @@ assert "largest difference 0.0e+00" in cap, cap
 want = sorted(r["code"] + r["shape"] for r in json.loads((here / "shapes.json").read_text())["rows"])
 boxes = [d.value for d in at.dataframe if "shape" in d.value.columns and "code" in d.value.columns]
 got = sorted(c + s for b in boxes for c, s in zip(b["code"], b["shape"]))
-assert len(boxes) == 7 and got == want, (len(boxes), len(got), len(want))
+assert len(boxes) == 9 and got == want, (len(boxes), len(got), len(want))
 assert "(B, T, C) → (B, T, 3C)" in set(boxes[1]["shape"]), "the Model tab's box has no c_attn row"
 # Section 3 has one live proof per topic. The CPU example runs only on request.
-third = at.tabs[5]
 assert len(third.subheader) == 9 and "AdamW" in third.subheader[0].value and "HellaSwag" in third.subheader[-1].value
 assert all(any(f"&t={t}s" in c.value for c in third.caption) for t in [8095, 8239, 8466, 8519, 8781, 9249, 9602, 10012, 10120, 10219, 10356, 10499, 10594, 10652, 10792, 10865, 10948, 10982, 11133, 11230, 11247, 11303, 11341, 11421, 12190, 12503])
-assert set(boxes[5]["where"]) == {r["where"] for r in json.loads((here / "shapes.json").read_text())["rows"] if r["step"].startswith("s3-")}
-assert set(boxes[6]["where"]).isdisjoint(boxes[5]["where"])
+assert set().union(*(boxes[i]["where"] for i in (5, 6, 7))) == {r["where"] for r in json.loads((here / "shapes.json").read_text())["rows"] if r["step"].startswith("s3-")}
+assert all(len(boxes[i]) for i in (5, 6, 7)) and set(boxes[8]["where"]).isdisjoint(set().union(*(boxes[i]["where"] for i in (5, 6, 7))))
 schedule = next(d.value for d in third.dataframe if "exponential" in d.value)
 assert list(schedule.step) == [0, 714, 9894, 19073]
 assert math.isclose(schedule.cosine.iloc[2], .00033) and math.isclose(schedule.linear.iloc[2], .00033)
 assert math.isclose(schedule.exponential.iloc[2], math.sqrt(.0006 * .00006)) and schedule.constant.iloc[-1] == .0006
-assert any("β₁ = 0.9" in m.value and "β₂ = 0.95" in m.value and "weight_decay" in m.value for m in third.markdown)
+first = next(m.value for m in at.tabs[5].markdown if "| AdamW setting" in m.value and "`β₁ = 0.9`" in m.value)  # step 01's table
+assert "weight_decay" not in first and "fused" not in first, "step 01 runs ahead of the video"
+assert any("`weight_decay`" in m.value for m in at.tabs[5].markdown) and any("`fused=True`" in m.value for m in at.tabs[5].markdown)
 # The two printed code blocks should run in order in a clean Python interpreter.
 a = next(code.value for code in third.code if "grad_a = net.weight.grad.clone()" in code.value)
 b = next(code.value for code in third.code if "assert_close(grad_b, grad_a)" in code.value)
@@ -169,8 +180,8 @@ assert micro["w"].iloc[:6].eq(1.).all() and math.isclose(micro["w"].iloc[-1], .9
 paths = next(d.value for d in third.dataframe if "before clip" in d.value)
 assert paths["before clip"].tolist() == [1.25, 1.25, 5., -.25]
 assert paths["updated w"][0] == paths["updated w"][1] < 1 < paths["updated w"][3]
-assert not any("Not yet covered in the tabs" in m.value for m in at.tabs[7].markdown)
-notes = at.tabs[7]
+assert not any("Not yet covered in the tabs" in m.value for m in at.tabs[9].markdown)
+notes = at.tabs[9]
 assert all(any(f"&t={t}s" in c.value for c in notes.caption) for t in (8936, 9014))
 assert any("0.006%" in m.value for m in notes.markdown)
 decay_table = next(m.value for m in notes.markdown if "After · :small[更新後]" in m.value and "Gradient · :small[梯度]" in m.value)
@@ -179,9 +190,9 @@ assert [row[1].strip() for row in rows] == ["0", "0", "`None`"]
 assert [float(row[-1]) for row in rows] == [1 - .0006 * .1, 1., 1.]
 at.button(key="s3_run").click().run()
 assert not at.exception, at.exception
-history = next(d.value for d in at.tabs[5].dataframe if "validation" in d.value)
+history = next(d.value for d in at.tabs[7].dataframe if "validation" in d.value)
 assert len(history) == 8 and history["norm"][0] > 1 and history["validation"].iloc[-1] < history["validation"][0]
-scores = next(d.value for d in at.tabs[5].dataframe if "ending NLL" in d.value)
+scores = next(d.value for d in at.tabs[7].dataframe if "ending NLL" in d.value)
 assert len(scores) == 4 and scores["ending NLL"].idxmin() == 3
 # SGD, Adam, AdamW (torch.optim's own): with wd 0.1 Adam ends near the L2 minimum h·c/(h + wd); AdamW does not (control); with wd 0 they are equal
 def opt_end():

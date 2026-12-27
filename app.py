@@ -406,7 +406,7 @@ def training_loop(version):
         st.caption("加入梯度累積前，每批裁剪一次，設定當步學習率後再更新。")
 
 
-t_target, t_model, t_sample, t_train, t_speed, t_s3, t_recipe, t_notes = st.tabs(["1 · Target", "2 · Model", "3 · Sample", "4 · Train", "5 · Optimization", "6 · Train like GPT-3", "Recipe · 做法", "Study notes · 筆記"])
+t_target, t_model, t_sample, t_train, t_speed, t_s3, t_ddp, t_eval, t_recipe, t_notes = st.tabs(["1 · Target", "2 · Model", "3 · Sample", "4 · Train", "5 · Optimization", "6 · Training settings", "7 · Data parallel (DDP)", "8 · Data and evaluation", "Recipe · 做法", "Study notes · 筆記"])
 
 # ---------------------------------------------------------------------------------------------------- 1 · Target
 with t_target:
@@ -1395,20 +1395,25 @@ model = GPT(GPTConfig(vocab_size=50304))   # 50,304 = 2^7 x 3 x 131. The 47 extr
                    "50,304 = 2⁷ × 3 × 131; the gain in the video comes from the A100's kernels.")
 
     added_so_far(2)
-    st.markdown("Next → **6 · Train like GPT-3**  \n:small[下一頁從 AdamW 的超參數開始。]")
+    st.markdown("Next → **6 · Training settings**  \n:small[下一頁從 AdamW 的超參數開始。]")
 
 
 # ---------------------------------------------------------------------------------------------------- 6 · Section 3
 with t_s3:
-    st.header("Section 3 · Train like GPT-3")
-    st.caption("第三節 · 像 GPT-3 一樣訓練")
+    st.header("Section 3 · Training settings")
+    st.caption("第三節 · 訓練設定")
+    st.markdown("**Reference: GPT-3.** The GPT-2 paper gives no training details, so Karpathy takes them from the GPT-3 paper "
+                "(Brown et al. 2020, Appendix B), whose GPT-3 Small is about the size of GPT-2 124M.")
+    st.caption("參照 GPT-3：GPT-2 論文沒有寫訓練細節，所以 Karpathy 改用 GPT-3 論文（Brown 等人，2020，附錄 B）的設定；"
+               "GPT-3 Small 和 GPT-2 124M 大小相近。")
     training_loop("settings")
-    st.markdown("**Inside one update** · AdamW settings, clipping, learning rate and parameter groups  \n"
-                "**Scale up** · accumulation → distributed data parallel → shards  \n"
-                "**Check the result** · validation → HellaSwag scoring")
-    st.caption("先看一次更新，再把小批次合成大批次，最後用保留的例子檢查學習效果。")
+    st.markdown("In the video's order (2:14:55 – 2:46:52): **01** AdamW hyperparameters → **02** gradient clipping → "
+                "**03** learning-rate schedule → **04** batch-size schedule (skipped), weight decay, fused AdamW → "
+                "**05** gradient accumulation. Next tab: **7 · Data parallel (DDP)**.")
+    st.caption("依影片順序（2:14:55 – 2:46:52）：01 AdamW 超參數 → 02 梯度裁剪 → 03 學習率排程 → "
+               "04 批次大小排程（略過）、權重衰減、融合 AdamW → 05 梯度累積。下一個分頁：7 · 資料平行（DDP）。")
     st.caption("Lecture settings and local CPU experiments are labelled separately. · 影片設定與本機 CPU 實驗分開標示。")
-    shape_box({r["step"] for r in SHAPES if r["step"].startswith("s3-")}, "Section 3 · 第三節")
+    shape_box({"s3-adamw", "s3-clip", "s3-lr", "s3-decay", "s3-accum"}, "Section 3 · Training settings · 第三節 · 訓練設定")
 
     st.subheader("01 · AdamW hyperparameters")
     st.caption("AdamW 超參數")
@@ -1417,17 +1422,17 @@ with t_s3:
                 "β₁ = 0.9 smooths signed gradients. β₂ = 0.95 smooths their squares. After bias correction, divide the first estimate "
                 "by the square root of the second plus ε = 1e−8. The small ε keeps a zero denominator safe.")
     st.caption("沿用第一節的模型。β₁ 保留梯度方向的歷史，β₂ 保留梯度平方的歷史。修正初期偏差後，以前者除以後者的平方根加 ε，避免除以零。")
-    st.code("opt = torch.optim.AdamW(groups(model), lr=6e-4, betas=(0.9, 0.95), eps=1e-8)", language="python")
+    st.code("optimizer = torch.optim.AdamW(model.parameters(), lr=3e-4, betas=(0.9, 0.95), eps=1e-8)", language="python")
+    st.caption("The lecture's line at this point (build-nanogpt commit 105f117). The rate comes from the schedule in 03; "
+               "parameter groups, weight decay and fused AdamW are added in 04. · 影片此時的寫法。學習率在 03 改由排程決定；"
+               "參數分組、權重衰減和融合 AdamW 在 04 才加入。")
     st.markdown("""
 | AdamW setting · :small[設定] | What it changes · :small[影響] |
 |---|---|
-| `params` | Groups select the trainable weights and their decay rates. :small[參數組決定哪些權重參與更新及是否衰減。] |
-| `lr` | Peak 0.0006. The current rate scales both update terms. :small[峰值為 0.0006，當步學習率影響梯度更新及權重衰減。] |
+| `lr` | 3e-4 here; from 03 on, set at every update by the schedule (peak 6e-4). :small[此時為 3e-4；從 03 起每次更新由排程設定（峰值 6e-4）。] |
 | `β₁ = 0.9` | Mix 90% of the old m with 10% of the current gradient. :small[保留舊 m 的 90%，加入當前梯度的 10%。] |
 | `β₂ = 0.95` | Mix 95% of the old v with 5% of the squared gradient. :small[保留舊 v 的 95%，加入當前梯度平方的 5%。] |
 | `eps = 1e-8` | Add ε after the square root to keep the denominator positive. :small[開根號後才加 ε，避免分母為零。] |
-| `weight_decay` | 0.1 for matrices, 0 for vectors. Applied once per update. :small[矩陣設 0.1，向量設 0，每次更新套用一次。] |
-| `fused` | Combine operations on supported hardware. :small[在支援的裝置上合併執行更新運算。] |
 """)
     st.caption("These are the reproduction settings. Each parameter has its own m and v. Only optimizer.step() advances them. "
                "· 這是重現版設定。每個參數各有自己的 m、v，只有 optimizer.step() 才會更新它們。")
@@ -1480,24 +1485,48 @@ with t_s3:
         st.code(inspect.getsource(s3.get_lr), language="python")
         st.code("lr = get_lr(step, schedule='cosine')\nfor group in opt.param_groups:\n    group['lr'] = lr\nopt.step()", language="python")
 
-    st.subheader("04 · Batch size, decay and fused AdamW")
-    st.caption("批次、權重衰減與融合")
-    chapter(8781, "Optimizer groups · 參數分組")
-    st.markdown("GPT-3 ramps batch size. The reproduction keeps 524,288 tokens per update. Apply weight decay to embeddings and matrices. "
-                "Exclude biases and LayerNorm vectors. On a supported CUDA build the optimizer can fuse operations.")
-    st.caption("這次重現固定每步 token 數。矩陣和嵌入表套用 0.1 衰減，偏置及 LayerNorm 向量不衰減。符合條件的 CUDA 可融合更新運算。")
+    st.subheader("04 · Batch-size schedule, weight decay and fused AdamW")
+    st.caption("批次大小排程、權重衰減與融合 AdamW")
+    chapter(8781, "Batch-size schedule: skipped · 批次大小排程：略過")
+    st.markdown("GPT-3 starts with small batches and grows them. Karpathy skips this: it complicates the count of tokens per "
+                "update, and it only speeds training up. The batch size stays fixed.")
+    st.caption("GPT-3 先用小批次再逐步加大。Karpathy 略過這一步：它令每次更新的 token 數難以計算，而且只是加快訓練。批次大小保持不變。")
+    chapter(8927, "Weight decay on matrices only · 只對矩陣做權重衰減")
+    st.markdown("Weight decay 0.1 (PyTorch's default is 0.01). Each update also pulls every decayed weight toward 0 by "
+                "lr × 0.1 × w, whatever its gradient. Decay the matrices and embeddings (`p.dim() >= 2`); "
+                "leave biases and LayerNorm vectors alone. The optimizer now takes two parameter groups.")
+    st.caption("權重衰減 0.1（PyTorch 預設 0.01）。每次更新，不論梯度，每個要衰減的權重都再往 0 拉 lr × 0.1 × w。"
+               "矩陣和嵌入表（p.dim() >= 2）衰減，偏置和 LayerNorm 向量不衰減。優化器從此接收兩個參數組。")
+    st.markdown("""
+| AdamW setting · :small[設定] | What it changes · :small[影響] |
+|---|---|
+| `params` | Two groups: matrices with decay, vectors without. :small[兩組：矩陣衰減，向量不衰減。] |
+| `weight_decay` | 0.1 for matrices, 0 for vectors. Applied once per update. :small[矩陣設 0.1，向量設 0，每次更新套用一次。] |
+""")
     with torch.device("meta"):
         grouped = s3.groups(GPT(GPTConfig(vocab_size=50304)))
     st.dataframe(pd.DataFrame([{"decay · 衰減": g["weight_decay"], "tensors · 張量": len(g["params"]),
                                 "parameters · 參數": sum(p.numel() for p in g["params"])} for g in grouped]), hide_index=True)
     st.caption("Shape counts for V = 50,304 with tied weights counted once. No GPU timing here. · 依形狀計數，共用權重只算一次。此處未量測 GPU 時間。")
     st.caption("See Study notes → Weight decay for a one-step CPU comparison. · 到學習筆記的「權重衰減」看一次 CPU 更新的對照。")
+    chapter(9103, "Fused AdamW · 融合 AdamW")
+    st.markdown("Fused AdamW (`fused=True`) updates every tensor in one kernel instead of looping over them. It needs CUDA, so the code "
+                "checks for it first. In the video the step goes from about 93 to 90 ms.")
+    st.caption("融合 AdamW（fused=True）用一個核心更新所有張量，不再逐一迴圈。它需要 CUDA，所以程式先檢查。影片中每步由約 93 毫秒降到 90 毫秒。")
     with st.expander("Optimizer source · :small[查看分組與融合條件]"):
         st.code(inspect.getsource(s3.groups) + "\n" + inspect.getsource(s3.optimizer), language="python")
 
     st.subheader("05 · Gradient accumulation")
     st.caption("梯度累積")
     chapter(9249, "Build one large batch · 合成大批次")
+    st.markdown("[GPT-3 Table 2.1](https://arxiv.org/pdf/2005.14165#page=8) lists 0.5M tokens per update for Small and 1M for XL. "
+                "The reproduction chooses 524,288. Reuse memory for each micro-batch while keeping the gradients. "
+                "This saves activation memory but still processes every token.")
+    st.caption("GPT-3 Small 的目標是每步約 50 萬個 token，XL 是 100 萬。重現版選 524,288。"
+                "每輪反向傳播後可重用中間結果佔用的記憶體，梯度則留下來。所有 token 仍要逐一計算。")
+    st.code(inspect.getsource(s3.accum_steps), language="python")
+    st.dataframe(pd.DataFrame([dict(B=b, T=1024, ranks=r, micro_steps=s3.accum_steps(b, 1024, r), tokens_per_update=s3.TOTAL)
+                               for b, r in [(16, 1), (16, 8), (64, 8)]]), hide_index=True)
     training_loop("accum")
     proof = s3.accumulation_example()
     runs = proof["runs"]
@@ -1565,15 +1594,6 @@ torch.testing.assert_close(grad_b, grad_a)""", language="python")
 
     with st.expander("Where the loop repeats · :small[哪幾行要重複]"):
         st.code(inspect.getsource(s3.train_step), language="python")
-    st.code(inspect.getsource(s3.accum_steps), language="python")
-    st.dataframe(pd.DataFrame([dict(B=b, T=1024, ranks=r, micro_steps=s3.accum_steps(b, 1024, r), tokens_per_update=s3.TOTAL)
-                               for b, r in [(16, 1), (16, 8), (64, 8)]]), hide_index=True)
-
-    st.markdown("[GPT-3 Table 2.1](https://arxiv.org/pdf/2005.14165#page=8) lists 0.5M tokens per update for Small and 1M for XL. "
-                "The reproduction chooses 524,288. Reuse memory for each micro-batch while keeping the gradients. "
-                "This saves activation memory but still processes every token.")
-    st.caption("GPT-3 Small 的目標是每步約 50 萬個 token，XL 是 100 萬。重現版選 524,288。"
-                "每輪反向傳播後可重用中間結果佔用的記憶體，梯度則留下來。所有 token 仍要逐一計算。")
     st.markdown("**One weight through AdamW**")
     st.caption("追蹤一個權重如何更新。以下沿用上方圖表的純量例子。")
     st.markdown(f"**CPU example**　`loss = (w − y)²`　`w = 1`　`y = {proof['targets']}`")
@@ -1593,6 +1613,17 @@ torch.testing.assert_close(grad_b, grad_a)""", language="python")
                "這個錯誤仍會出現在記錄的 loss，用 SGD 時也會完整顯現。若各批有效 token 數不同，要按有效 token 比例加權。")
     with st.expander("CPU example source · :small[查看對照程式]"):
         st.code(inspect.getsource(s3.accumulation_example), language="python")
+
+with t_ddp:
+    st.header("Section 3 · Data parallel training (DDP)")
+    st.caption("第三節 · 多 GPU 資料平行訓練")
+    st.markdown("In the video's order (2:46:52 – 3:10:21): **A** launch → **B** passes per worker → **C** split the data → "
+                "**D** the extra token → **E** average gradients → **F** when to synchronize → **G** what rank 0 prints → "
+                "**G2** close the process group → **H** the last slice. Previous: **6 · Training settings**. "
+                "Next: **8 · Data and evaluation**.")
+    st.caption("依影片順序（2:46:52 – 3:10:21）：A 啟動 → B 每個程序的反向輪數 → C 分配資料 → D 多讀一個 token → "
+               "E 平均梯度 → F 何時同步 → G rank 0 印甚麼 → G2 關閉程序群組 → H 最後一段資料。上一個分頁：6 · 訓練設定；下一個：8 · 資料與評估。")
+    shape_box({"s3-ddp"}, "Section 3 · DDP · 第三節 · 資料平行")
 
     st.subheader("06 · Distributed data parallel")
     st.caption("分散式資料平行")
@@ -1786,6 +1817,15 @@ finally:
     st.caption("終端機範例用 rank_window 切資料，257 個 token 剛好預測 256 次，不會重設。（影片的載入器要多留 8 × (程序數 − 1) "
                "個 token，因為最後一個 rank 從更後面的位置判斷。）用一個和兩個程序執行，核對 loss 和裁剪前範數，容許浮點運算誤差。")
 
+with t_eval:
+    st.header("Section 3 · Data and evaluation")
+    st.caption("第三節 · 資料與評估")
+    st.markdown("In the video's order (3:10:21 – 3:43:05): **07** token shards → **08** validation, sampling and "
+                "checkpoints → **09** HellaSwag scoring, then the long run. Previous: **7 · Data parallel (DDP)**.")
+    st.caption("依影片順序（3:10:21 – 3:43:05）：07 分片讀取 → 08 驗證、取樣與存檔 → 09 HellaSwag 評分，然後開始長時間訓練。"
+               "上一個分頁：7 · 資料平行（DDP）。")
+    shape_box({"s3-data", "s3-eval", "s3-hella"}, "Section 3 · Data and evaluation · 第三節 · 資料與評估")
+
     st.subheader("07 · Token shards")
     st.caption("分片讀取")
     chapter(11421, "From documents to batches · 從文件到批次")
@@ -1879,7 +1919,7 @@ with t_notes:
                "· 此例用全新的優化器，固定在峰值學習率。零梯度讓我們單看衰減效果，沒有梯度的參數則會被跳過。")
     chapter(9014, "Parameter groups · 參數分組")
     st.markdown("In this GPT, tensors with `p.dim() >= 2` include projection matrices and embeddings. The shared embedding counts once. "
-                "Biases and LayerNorm scales are vectors and receive zero decay. See **6 · Train like GPT-3**, step 04.")
+                "Biases and LayerNorm scales are vectors and receive zero decay. See **6 · Training settings**, step 04.")
     st.caption("這個 GPT 對投影矩陣與嵌入表套用衰減，共用的嵌入表只算一次。偏置與 LayerNorm 的縮放參數是一維向量，"
                 "衰減係數設為零。分組程式見第六個分頁第 04 步。")
     shape_box({"s4"}, "Section 4 preview · 第四節預覽")
@@ -2158,4 +2198,4 @@ one load, every step in registers, one store. Rung 4 writes out FlashAttention 1
 Optimization tabs end with a table of what each step added. `colab/section2.ipynb` runs the same ladder on Colab's GPU, after a one-step check of the architecture.
 :small[分頁改為六級階梯；第 3 級講 GPU 記憶體與 compile 生成的 kernel；第 4 級寫出 FlashAttention 1 和 2；訓練和優化分頁結尾各有一張「加了甚麼」表。]
 """)
-    st.markdown("**Section 3** · See 6 · Train like GPT-3 for the training loop. Section 4 results are outlined in Recipe.  \n第六個分頁展示訓練迴圈，第四節的結果見做法分頁。")
+    st.markdown("**Section 3** · See tabs 6–8 for the training loop. Section 4 results are outlined in Recipe.  \n第六至八個分頁展示訓練迴圈，第四節的結果見做法分頁。")
