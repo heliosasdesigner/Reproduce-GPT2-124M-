@@ -1695,12 +1695,17 @@ if ddp:
                 "context around **both** operations. Only a detached loss goes into the running total.")
     st.caption("影片直接切換同步旗標。範例用 no_sync() 包住前向和反向，最後一輪才離開。記錄 loss 的副本會先 detach。")
     st.markdown("**If you type the lecture's line, put it before the forward pass.** In the video it sits just before "
-                "`loss.backward()`. DDP also reads the flag in the forward pass, so the last micro-batch's gradients are then "
-                "not averaged and the copies drift apart without an error. build-nanogpt later moved the line above the "
-                "forward pass (\"added after video\"). `test_section3.py` checks both placements against one large batch.")
-    st.caption("若照影片寫旗標，要放在前向傳播之前。影片把它放在 loss.backward() 前一行；DDP 在前向傳播時也會讀這個旗標，"
-               "結果最後一個小批次的梯度沒有被平均，各份模型會在沒有錯誤訊息的情況下逐漸不同。build-nanogpt 之後把這行移到"
-               "前向傳播之前（註明 added after video）。test_section3.py 會用一個大批次核對兩種位置。")
+                "`loss.backward()`, but DDP reads the flag in the forward pass, so each forward sees the value set one "
+                "micro-step earlier. Micro-step 0 sees True, left over from the previous update; every later forward sees "
+                "False. So only the first micro-batch of each update is averaged, the other K − 1 stay local, and the copies "
+                "drift apart without an error. build-nanogpt later moved the line above the forward pass (\"added after "
+                "video\"). `test_section3.py` checks both placements against one large batch, and with three micro-batches "
+                "checks which ones are averaged.")
+    st.caption("若照影片寫旗標，要放在前向傳播之前。影片把它放在 loss.backward() 前一行，但 DDP 在前向傳播時就讀這個旗標，"
+               "所以每次前向看到的都是上一個小步設下的值。第 0 個小步看到 True，那是上一次更新留下的；之後每次前向都看到 False。"
+               "結果每次更新只有第一個小批次的梯度被平均，其餘 K − 1 個留在本地，各份模型會在沒有錯誤訊息的情況下逐漸不同。"
+               "build-nanogpt 之後把這行移到前向傳播之前（註明 added after video）。test_section3.py 會用一個大批次核對兩種位置，"
+               "並用三個小批次核對哪幾個被平均。")
     with st.expander("The lecture's flag, placed before forward · :small[旗標的正確位置]"):
         st.code(inspect.getsource(s3.lecture_backward), language="python")
     update = inspect.getsource(s3.train_step)

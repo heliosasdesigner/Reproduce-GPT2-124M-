@@ -172,7 +172,7 @@ def check_ddp_rules(rank, world, rendezvous):
     dist.init_process_group("gloo", init_method=rendezvous, rank=rank, world_size=world)
     try:
         # The sync flag: set before forward (build-nanogpt after the video) matches one big batch;
-        # set before backward (the video) leaves the last pass unaveraged, so the ranks drift apart.
+        # set before backward (the video), forward reads the previous value, so the ranks drift apart.
         for before_forward in (True, False):
             reference, batches, _ = s.example()
             model = DDP(s.example()[0])
@@ -184,6 +184,32 @@ def check_ddp_rules(rank, world, rendezvous):
                 assert error < 2e-6, f"flag before forward: gradient error {error:.2e}"
             else:
                 assert error > 1e-3, f"flag before backward now matches ({error:.2e}): the warning is out of date"
+        # Which micro-batches get averaged. With K = 2, "first averaged" and "all but the last averaged" agree,
+        # so use K = 3 with different data per rank and step, and rebuild each rank's .grad from local gradients.
+        K = 3
+        ids = torch.randint(1, 8, (world * K, 9), generator=torch.Generator().manual_seed(0))
+        data = [[(ids[r * K + i, None, :-1], ids[r * K + i, None, 1:]) for i in range(K)] for r in range(world)]
+        plain = s.example()[0]
+        local = []  # local[r][i]: gradients of rank r's micro-batch i, loss divided by K, no communication
+        for r in range(world):
+            local.append([])
+            for x, y in data[r]:
+                plain.zero_grad(set_to_none=True)
+                (plain(x, y)[1] / K).backward()
+                local[r].append([p.grad.clone() for p in plain.parameters()])
+        def predicted(averaged):
+            # .grad on this rank when the micro-batches in `averaged` are all-reduced and the rest stay local.
+            return [sum(sum(local[r][i][j] for r in range(world)) / world if i in averaged else local[rank][i][j]
+                        for i in range(K)) for j in range(len(local[rank][0]))]
+        def gap(a, b):
+            return max((u - v).abs().max().item() for u, v in zip(a, b))
+        assert gap(predicted({0}), predicted(set(range(K - 1)))) > 1e-3, "K = 3 cannot tell first from all-but-last"
+        for before_forward, averaged in ((True, set(range(K))), (False, {0})):  # the video's placement: first only
+            model = DDP(s.example()[0])
+            s.lecture_backward(model, data[rank], before_forward)
+            error = gap([p.grad for p in model.parameters()], predicted(averaged))
+            assert error < 2e-6, f"flag before {'forward' if before_forward else 'backward'}, K = {K}: " \
+                                 f"averaged {sorted(averaged)} is off by {error:.2e}"
         # train_step all-reduces gradients once per update, however many micro-batches it runs.
         def counted(model):
             calls = []
@@ -267,5 +293,5 @@ if __name__ == "__main__":
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
     mp.spawn(check_cleanup, args=(2, port), nprocs=2)
-    print("Rank-aware loader resets per rank; sync flag before forward matches one batch, before backward does not; "
+    print("Rank-aware loader resets per rank; sync flag before forward matches one batch, before backward averages only the first of K = 3; "
           "one gradient all-reduce per update; every rank closes its group")

@@ -159,7 +159,8 @@ def lecture_backward(model, batches, flag_before_forward=True):
         _, loss = model(x, y)
         loss = loss / len(batches)
         if not flag_before_forward:
-            model.require_backward_grad_sync = last  # the video's placement: the last pass is not averaged
+            model.require_backward_grad_sync = last  # the video's placement: forward already read the old value,
+            # so only micro-step 0 (True left over from the last update) is averaged; the other K - 1 stay local
         loss.backward()
 
 
