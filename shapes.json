@@ -726,7 +726,7 @@
    "shape": "(2048, C)",
    "en": "GPT-3's context is twice as long: a bigger position table",
    "zh": "GPT-3 的上下文長一倍：位置表更大",
-   "where": "What does AdamW remember?"
+   "where": "AdamW's betas and eps"
   },
   {
    "step": "s3-clip",
@@ -735,7 +735,7 @@
    "shape": "(3C, C) → ()",
    "en": "gradients keep their shape, the returned pre-clip norm is a scalar",
    "zh": "梯度形狀不變，回傳裁剪前範數這個純量",
-   "where": "What does a global norm of 1.0 limit?"
+   "where": "Clip the gradient norm at 1.0"
   },
   {
    "step": "s3-decay",
@@ -744,7 +744,7 @@
    "shape": "50 tensors decayed, 98 not (121,344 parameters)",
    "en": "the shape decides: matrices and embeddings get weight decay, biases and LayerNorm do not",
    "zh": "由形狀決定：矩陣和嵌入有 weight decay，bias 和 LayerNorm 沒有",
-   "where": "Which weights shrink?"
+   "where": "Weight decay: which weights shrink"
   },
   {
    "step": "s3-accum",
@@ -753,7 +753,7 @@
    "shape": "2**19 = 524,288; B 16, T 1,024, 1 GPU → 32",
    "en": "the reproduction approximates GPT-3 Small’s target with 32 micro-batches of (16, 1024)",
    "zh": "重現版用 32 個 (16, 1024) 小批次接近 GPT-3 Small 的目標",
-   "where": "How many backward passes make one step?"
+   "where": "Gradient accumulation: K passes, one update"
   },
   {
    "step": "s3-accum",
@@ -762,7 +762,7 @@
    "shape": "(4, 16) → (1)",
    "en": "one example at a time; loss / 4 makes the summed gradients equal the batch's",
    "zh": "一次一個例子；loss / 4 令加總的梯度等於整批的梯度",
-   "where": "How many backward passes make one step?"
+   "where": "Gradient accumulation: K passes, one update"
   },
   {
    "step": "s3-accum",
@@ -771,7 +771,7 @@
    "shape": "() → ()",
    "en": "cross_entropy already averages over B·T; accumulation sums, so divide",
    "zh": "cross_entropy 已對 B·T 取平均；累積是相加，所以要除",
-   "where": "How many backward passes make one step?"
+   "where": "Gradient accumulation: K passes, one update"
   },
   {
    "step": "s3-ddp",
@@ -780,7 +780,7 @@
    "shape": "B 16 → 4; B 64 → 1",
    "en": "each GPU does (B, T) per micro-step; 8 of them share the 524,288",
    "zh": "每張 GPU 每個小步做 (B, T)；8 張分擔 524,288",
-   "where": "Which tokens belong to each rank?"
+   "where": "DDP: several GPUs, one update"
   },
   {
    "step": "s3-ddp",
@@ -789,7 +789,7 @@
    "shape": "rank 3 starts at 49,152, every rank moves 131,072",
    "en": "the ranks read interleaved, non-overlapping (B, T) chunks",
    "zh": "各 rank 讀交錯、不重疊的 (B, T) 區塊",
-   "where": "Which tokens belong to each rank?"
+   "where": "DDP: several GPUs, one update"
   },
   {
    "step": "s3-data",
@@ -798,7 +798,7 @@
    "shape": "(n + 1) uint16",
    "en": "each document starts with <|endoftext|>; ids < 2**16 fit in 2 bytes",
    "zh": "每份文件以 <|endoftext|> 開頭；id 小於 2**16，用 2 個位元組就夠",
-   "where": "Where does the next target come from?"
+   "where": "Data: documents, shards, a held-out shard"
   },
   {
    "step": "s3-data",
@@ -807,7 +807,7 @@
    "shape": "100,000,000 tokens a shard, 100 shards = 10,000,000,000",
    "en": "the 10B-token sample in fixed-size files; shard 0 is validation",
    "zh": "10B token 的樣本存成固定大小的檔案；第 0 個分片是驗證集",
-   "where": "Where does the next target come from?"
+   "where": "Data: documents, shards, a held-out shard"
   },
   {
    "step": "s3-data",
@@ -816,7 +816,7 @@
    "shape": "(n + 1) int64",
    "en": "the same shape, but long ids, which nn.Embedding needs",
    "zh": "形狀相同，但換成 nn.Embedding 需要的 long id",
-   "where": "Where does the next target come from?"
+   "where": "Data: documents, shards, a held-out shard"
   },
   {
    "step": "s3-lr",
@@ -825,7 +825,7 @@
    "shape": "19,073 and 715",
    "en": "10B tokens and 375M tokens, in steps of 524,288",
    "zh": "10B 和 375M 個 token，以每步 524,288 計",
-   "where": "How does the learning rate change?"
+   "where": "Learning rate: warm up, then cosine"
   },
   {
    "step": "s3-eval",
@@ -834,7 +834,7 @@
    "shape": "20 × (B, T) → ()",
    "en": "one validation number from the same 20 batches each time",
    "zh": "每次由同樣 20 個批次得到一個驗證數字",
-   "where": "Is the model learning beyond its batch?"
+   "where": "Validation loss and samples"
   },
   {
    "step": "s3-hella",
@@ -843,7 +843,7 @@
    "shape": "(4, T)",
    "en": "4 rows: the context, then one ending each, padded to the longest (mask the same shape)",
    "zh": "4 行：上下文加上各自的結尾，補齊到最長的一行（mask 形狀相同）",
-   "where": "HellaSwag · Which ending wins?"
+   "where": "HellaSwag: which ending wins?"
   },
   {
    "step": "s3-hella",
@@ -852,7 +852,7 @@
    "shape": "(4, T) → (4, T, V)",
    "en": "the 4 options as one batch",
    "zh": "4 個選項當成一個批次",
-   "where": "HellaSwag · Which ending wins?"
+   "where": "HellaSwag: which ending wins?"
   },
   {
    "step": "s3-hella",
@@ -861,7 +861,7 @@
    "shape": "(4, T, V) → (4, T − 1, V)",
    "en": "the last position predicts nothing we have",
    "zh": "最後一個位置預測的東西不在資料中",
-   "where": "HellaSwag · Which ending wins?"
+   "where": "HellaSwag: which ending wins?"
   },
   {
    "step": "s3-hella",
@@ -870,7 +870,7 @@
    "shape": "(4, T) → (4, T − 1)",
    "en": "each position's answer",
    "zh": "每個位置的答案",
-   "where": "HellaSwag · Which ending wins?"
+   "where": "HellaSwag: which ending wins?"
   },
   {
    "step": "s3-hella",
@@ -879,7 +879,7 @@
    "shape": "(4, T − 1, V) → (4·(T − 1), V)",
    "en": "flattened for cross_entropy, as in training",
    "zh": "與訓練時一樣，攤平給 cross_entropy",
-   "where": "HellaSwag · Which ending wins?"
+   "where": "HellaSwag: which ending wins?"
   },
   {
    "step": "s3-hella",
@@ -888,7 +888,7 @@
    "shape": "(4·(T − 1), V), (4·(T − 1)) → (4·(T − 1))",
    "en": "one loss per position, not their average",
    "zh": "每個位置一個損失，不取平均",
-   "where": "HellaSwag · Which ending wins?"
+   "where": "HellaSwag: which ending wins?"
   },
   {
    "step": "s3-hella",
@@ -897,7 +897,7 @@
    "shape": "(4·(T − 1)) → (4, T − 1)",
    "en": "back into the 4 rows",
    "zh": "放回 4 行",
-   "where": "HellaSwag · Which ending wins?"
+   "where": "HellaSwag: which ending wins?"
   },
   {
    "step": "s3-hella",
@@ -906,7 +906,7 @@
    "shape": "(4, T − 1), (4, T − 1) → (4)",
    "en": "the average loss over each ending's own tokens",
    "zh": "每個結尾自己的 token 上的平均損失",
-   "where": "HellaSwag · Which ending wins?"
+   "where": "HellaSwag: which ending wins?"
   },
   {
    "step": "s3-hella",
@@ -915,7 +915,7 @@
    "shape": "(4) → ()",
    "en": "the ending the model finds most likely",
    "zh": "模型認為最可能的結尾",
-   "where": "HellaSwag · Which ending wins?"
+   "where": "HellaSwag: which ending wins?"
   },
   {
    "step": "s3-hella",
@@ -924,7 +924,7 @@
    "shape": "()",
    "en": "a count from every GPU, summed",
    "zh": "每張 GPU 的計數加總",
-   "where": "HellaSwag · Which ending wins?"
+   "where": "HellaSwag: which ending wins?"
   },
   {
    "step": "s4",
@@ -933,7 +933,7 @@
    "shape": "4 × 19,073 = 76,292 steps",
    "en": "the same (B, T) batches, 40B tokens",
    "zh": "同樣的 (B, T) 批次，共 40B 個 token",
-   "where": "SECTION 4: results in the morning! GPT-2, GPT-3 repro"
+   "where": "The run, the comparison and the checkpoints"
   },
   {
    "step": "s4",
@@ -942,7 +942,7 @@
    "shape": "32 × 2,048 = 65,536 = 64 × 1,024",
    "en": "double T, halve B: the same tokens a step",
    "zh": "T 加倍、B 減半：每步 token 數不變",
-   "where": "SECTION 4: results in the morning! GPT-2, GPT-3 repro"
+   "where": "The run, the comparison and the checkpoints"
   },
   {
    "step": "s4",
@@ -951,7 +951,7 @@
    "shape": "(3C, C) → (3C, C)",
    "en": "AdamW keeps two numbers per parameter, in its shape: a checkpoint must save them to resume",
    "zh": "AdamW 每個參數存兩個數，形狀相同：要續訓，checkpoint 必須存下它們",
-   "where": "SECTION 4: results in the morning! GPT-2, GPT-3 repro"
+   "where": "The run, the comparison and the checkpoints"
   }
  ]
 }
