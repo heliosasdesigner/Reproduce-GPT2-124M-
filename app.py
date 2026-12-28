@@ -1846,24 +1846,24 @@ Most are built from Common Crawl, whose terms of use also apply.
 |---|---|---|---|---|
 | [DCLM-baseline 1.0](https://huggingface.co/datasets/mlfoundations/dclm-baseline-1.0) | DataComp-LM, Jun 2024 | Common Crawl filtered by a quality classifier. :small[用品質分類器過濾的 Common Crawl。] | about 4T tokens | CC-BY-4.0 |
 | [Common Corpus](https://huggingface.co/datasets/PleIAs/common_corpus) | Pleias, Nov 2024 | Public-domain or openly licensed text in many languages. :small[公有領域或開放授權的多語文本。] | 2.27T tokens | per document |
-| [FineWeb-2](https://huggingface.co/datasets/HuggingFaceFW/fineweb-2) | Hugging Face, Dec 2024 | FineWeb's pipeline run for 1,000+ languages. :small[把 FineWeb 的流程用在一千多種語言。] | 20 TB, about 5B documents | ODC-By |
+| [FineWeb-2](https://huggingface.co/datasets/HuggingFaceFW/fineweb-2) | Hugging Face, Dec 2024 | FineWeb's pipeline run for 1,000+ languages. :small[把 FineWeb 的流程用在 1,000 多種語言。] | 20 TB, about 5B documents | ODC-By |
 | [Common Pile v0.1](https://huggingface.co/common-pile) | EleutherAI and partners, Jun 2025 | Openly licensed and public-domain text from 30 sources. :small[30 個來源的開放授權與公有領域文本。] | 8 TB | per source |
-| [Nemotron-CC v2](https://huggingface.co/datasets/nvidia/Nemotron-CC-v2) | NVIDIA, Aug 2025 | English Common Crawl plus synthetic rewrites. :small[英文 Common Crawl 加上模型改寫的合成文本。] | 3.36T tokens (English web part) | NVIDIA data agreement; accept it to download :small[需先同意 NVIDIA 的條款] |
-| [FinePDFs](https://huggingface.co/datasets/HuggingFaceFW/finepdfs) | Hugging Face, Sep 2025 | Text taken out of PDFs, 1,733 languages. :small[從 PDF 取出的文字。] | about 3T tokens | ODC-By |
-| [Dolma 3 mix](https://huggingface.co/datasets/allenai/dolma3_mix-6T-1025-7B) | Ai2, late 2025 | The data Olmo 3 was trained on. :small[Olmo 3 的訓練資料。] | about 6T tokens | ODC-By |
+| [Nemotron-CC v2](https://huggingface.co/datasets/nvidia/Nemotron-CC-v2) | NVIDIA, Aug 2025 | English Common Crawl plus synthetic rewrites; its synthetic question-and-answer part is also translated into 15 languages. :small[英文 Common Crawl 加上模型改寫的合成文本；其中合成的問答部分另譯成 15 種語言。] | 3.36T tokens (English web part) | NVIDIA data agreement, for model training only; access is approved by hand and asks for a company and an institutional email :small[NVIDIA 的資料協議，只限訓練模型；申請要人手批核，須填公司和機構電郵] |
+| [FinePDFs](https://huggingface.co/datasets/HuggingFaceFW/finepdfs) | Hugging Face, Sep 2025 | Text taken out of PDFs, in 1,733 language-script pairs. :small[從 PDF 取出的文字，涵蓋 1,733 個語言與文字系統的組合。] | about 3T tokens | ODC-By |
+| [Dolma 3 mix](https://huggingface.co/datasets/allenai/dolma3_mix-6T-1025-7B) | Ai2, late 2025 | The pretraining mix of Olmo 3 7B, released only to reproduce that model; some PDF texts are now [REMOVED]. For other training, Ai2 points to [dolma3_mix-6T](https://huggingface.co/datasets/allenai/dolma3_mix-6T). :small[Olmo 3 7B 預訓練用的資料組合，只供重現該模型；部分 PDF 文字已標成 [REMOVED]。其他訓練用途，Ai2 建議用 dolma3_mix-6T。] | about 6T tokens | ODC-By |
 | [FineTranslations](https://huggingface.co/datasets/HuggingFaceFW/finetranslations) | Hugging Face, Jan 2026 | FineWeb-2 text translated into English. :small[把 FineWeb-2 的文字譯成英文。] | over 1T tokens, 500+ languages | ODC-By |
-| [The Stack v3](https://huggingface.co/datasets/HuggingFaceCode/stack-v3-train) | Hugging Face and BigCode, 2026 | Source code under permissive licences only. :small[只收寬鬆授權的原始碼。] | about 3.6T tokens | ODC-By; each file keeps its own licence |
+| [The Stack v3](https://huggingface.co/datasets/HuggingFaceCode/stack-v3-train) | Hugging Face (HuggingFaceCode), 2026 | Source code from GitHub: files with a permissive licence or no licence detected; files with a non-permissive licence are left out. :small[來自 GitHub 的原始碼：收寬鬆授權或偵測不到授權的檔案，排除非寬鬆授權的檔案。] | about 3.6T tokens | ODC-By; each file keeps its own licence |
 
 **Paid data.** Large labs also pay for text they cannot simply crawl. Reported deals: Google pays Reddit about US$60M a year (2024);
-OpenAI pays News Corp about US$250M over five years (2024). Smaller buyers use marketplaces such as [Datarade](https://datarade.ai),
+OpenAI is to pay News Corp more than US$250M over five years, in cash and credits (2024). Smaller buyers use marketplaces such as [Datarade](https://datarade.ai),
 [Opendatabay](https://www.opendatabay.com), [Defined.ai](https://www.defined.ai) and [Troveo](https://www.troveo.ai) (video).
-Cloudflare [bought](https://www.cloudflare.com/press/press-releases/2026/cloudflare-strengthens-content-offering-to-ai-companies-with-acquisition-of-human-native/)
-the UK marketplace Human Native on 15 January 2026. Prices are quoted per deal, not listed. Paid data buys a clear licence or a special
+On 15 January 2026 Cloudflare [announced](https://www.cloudflare.com/press/press-releases/2026/cloudflare-strengthens-content-offering-to-ai-companies-with-acquisition-of-human-native/)
+that it is acquiring the UK marketplace Human Native. Some listings show a fixed price; others are quoted per deal. Paid data buys a clear licence or a special
 domain; a GPT-2-sized run does not need it.""")
         st.caption("影片是 2024 年 6 月的；2026-12-27 逐一查過各資料集的頁面。上表全部免費下載；多數來自 Common Crawl，也要遵守它的使用條款。"
-                   "付費資料：大公司會付錢買爬不到的文字。據報導，Google 每年付 Reddit 約 6,000 萬美元（2024），OpenAI 五年付 News Corp 約 2.5 億美元（2024）。"
-                   "較小的買家用資料市集，例如 Datarade、Opendatabay、Defined.ai、Troveo（影片）。Cloudflare 在 2026 年 1 月 15 日買下英國的市集 Human Native。"
-                   "價格按每筆交易報價，沒有公開價目。付費資料買的是清楚的授權或特定領域；GPT-2 這種規模用不到。")
+                   "付費資料：大公司會付錢買爬不到的文字。據報導，Google 每年付 Reddit 約 6,000 萬美元（2024），OpenAI 五年內付 News Corp 超過 2.5 億美元，包括現金和額度（2024）。"
+                   "較小的買家用資料市集，例如 Datarade、Opendatabay、Defined.ai、Troveo（影片）。Cloudflare 在 2026 年 1 月 15 日宣佈收購英國的市集 Human Native。"
+                   "有些列出固定價格，有些按每筆交易報價。付費資料買的是清楚的授權或特定領域；GPT-2 這種規模用不到。")
     chapter(11655, "From documents to shards · 從文件到分片")
     st.markdown("Insert a boundary before each document, check that IDs fit in uint16 before storage, then read batches as long indices. "
                 "Reserve the first shard for validation. Each rank moves to the next shard when its own position runs out, "
@@ -1879,8 +1879,8 @@ domain; a GPT-2-sized run does not need it.""")
     st.markdown("Use eval mode and no gradients on the same held-out batches. Give sampling its own random generator. "
                 "A restart also needs the optimizer, step, RNG states and each loader position alongside the model and configuration.")
     st.caption("驗證時停用梯度並固定批次，取樣使用獨立的亂數產生器。若要接續訓練，除了模型與設定，還要保存優化器、步數、亂數狀態與各載入器位置。")
-    st.markdown("**When to reset the validation loader · 何時重設驗證載入器.** " + 'Reset the validation loader at the start of every evaluation: at step 0, then every 100 steps in the video (every 250 in the final code), and at the last step. `val_loader.reset()` goes back to the start of the validation shard, so every check reads the same 20 batches and two validation losses differ only because the model changed. Without it, each check would read the next 20 batches, and the number would move with the data as well as the model. The training loader is never reset; it keeps moving forward.')
-    st.caption('每次評估開始時重設驗證載入器：第 0 步、之後影片每 100 步（最終程式每 250 步）、以及最後一步。val_loader.reset() 回到驗證分片的開頭，所以每次都讀同樣的 20 批，兩次驗證損失的差別只來自模型改變。不重設的話，每次會讀下一組 20 批，數字會同時隨資料和模型變動。訓練載入器從不重設，一直往前讀。')
+    st.markdown("**When to reset the validation loader · 何時重設驗證載入器.** " + 'Reset the validation loader at the start of every evaluation: at step 0, every 250 steps and at the last step. The video first evaluates every 100 steps and moves to every 250 at 3:39:39, before the long run. `val_loader.reset()` goes back to the start of the validation shard, so every check reads the same 20 batches and two validation losses differ only because the model changed. Without it, each check would read the next 20 batches, and the number would move with the data as well as the model. The training loader is never reset; it keeps moving forward.')
+    st.caption('每次評估開始時重設驗證載入器：第 0 步、每 250 步、以及最後一步。影片起初每 100 步評估一次，到 3:39:39、長時間訓練之前改成每 250 步。val_loader.reset() 回到驗證分片的開頭，所以每次都讀同樣的 20 批，兩次驗證損失的差別只來自模型改變。不重設的話，每次會讀下一組 20 批，數字會同時隨資料和模型變動。訓練載入器從不重設，一直往前讀。')
     st.code('if step % 250 == 0 or last_step:        # step 0 included\n    model.eval()\n    val_loader.reset()                   # the same 20 batches every time\n    with torch.no_grad():                # measure only: no backward, no update\n        val_loss = 0.0\n        for _ in range(20):\n            x, y = val_loader.next_batch()\n            logits, loss = model(x.to(device), y.to(device))\n            val_loss += loss.detach() / 20\n    if ddp:\n        dist.all_reduce(val_loss, op=dist.ReduceOp.AVG)   # one number for all GPUs\n    if master_process:\n        log(f"{step} val {val_loss.item():.4f}")         # the video writes log.txt\n    model.train()', language="python")
     st.markdown("""**What the run reports · 訓練時看甚麼.** The final code prints a line per step and writes `log.txt`; the video plots it in Section 4.
 
@@ -1892,13 +1892,13 @@ domain; a GPT-2-sized run does not need it.""")
 | `dt (ms)` | every step | Wall time of the step, after `torch.cuda.synchronize()`. :small[等 GPU 做完再計時。] | Slower steps you did not expect. :small[意料之外變慢。] |
 | `tok/sec` | every step | B × T × micro-steps × GPUs ÷ dt. :small[每秒處理的 token 數。] | A drop: something else is using the GPU. :small[下降：GPU 被別的工作佔用。] |
 | `val loss` | step 0, every 250, last | Reset, 20 batches, no gradients, averaged across GPUs. :small[重設、20 批、不算梯度、跨 GPU 平均。] | Rises while train loss falls: overfitting (a risk over many epochs). :small[訓練損失降、驗證損失升：過度擬合（多個 epoch 時才明顯）。] |
-| `HellaSwag` | every 250, last | Share of questions right, picking the ending with the lowest mean loss (see 09). :small[答對題數的比例；選平均損失最低的結尾（見 09）。] | Stuck near 25%, which is chance. :small[停在 25% 左右，等於亂猜。] |
+| `HellaSwag` | step 0, every 250, last | Share of questions right, picking the ending with the lowest mean loss (see 09). :small[答對題數的比例；選平均損失最低的結尾（見 09）。] | Stuck near 25%, which is chance. :small[停在 25% 左右，等於亂猜。] |
 | `samples` | every 250 (not step 0), last | Text from a fixed prompt, with its own generator. :small[固定開頭生成文字，用獨立的亂數產生器。] | Still garbled late in the run. :small[後段仍然不通。] |
 | `checkpoint` | every 5,000, last | Model weights, config, step and val loss. :small[模型權重、設定、步數與驗證損失。] | None: it is for resuming and evaluating later. :small[不是警示，是給之後接續或評估用。] |
 
-**Worth adding, not in the video · 影片沒有、值得加上的**
+**Worth adding to the final code · 值得加進最終程式的**
 
-- Optimizer state, RNG states and loader position in the checkpoint. The final code's own comment suggests the first two; without them a restart is not the same run. :small[檢查點加入優化器狀態、亂數狀態和載入器位置。最終程式的註解也建議前兩項；少了它們，接續訓練就不是同一次訓練。]
+- Optimizer state, RNG states and loader position in the checkpoint. The video names the first two (3:54:13) and the final code's comment suggests them, but it saves neither; without them a restart is not the same run. :small[檢查點加入優化器狀態、亂數狀態和載入器位置。影片提到前兩項（3:54:13），最終程式的註解也建議，但兩者都沒有存；少了它們，接續訓練就不是同一次訓練。]
 - Peak GPU memory, `torch.cuda.max_memory_allocated()`: how close B is to the limit. :small[GPU 記憶體峰值：看 B 離上限還有多遠。]
 - MFU, the share of the GPU's peak FLOPS the run uses: about 6 × parameters × tok/sec ÷ peak. nanoGPT prints it. :small[MFU：實際用到 GPU 峰值運算量的比例，約 6 × 參數量 × tok/sec ÷ 峰值。nanoGPT 會印出。]
 """)
@@ -1952,12 +1952,12 @@ The OpenAI numbers are the baselines in [`play.ipynb`]({B}/blob/master/play.ipyn
     st.caption("OpenAI 的數字取自 play.ipynb 的基準值；本次訓練的結果依影片的描述。")
     st.markdown("**Why it is not a fair race · 為甚麼這不是公平的比較**\n\n"
                 "- The validation loss is on FineWeb-Edu's split, text GPT-2 never trained on. :small[驗證損失用 FineWeb-Edu 的資料，GPT-2 沒有用它訓練。]\n"
-                "- FineWeb-Edu is English with little code or maths; GPT-2 spread its capacity wider. :small[FineWeb-Edu 是英文、少程式和數學；GPT-2 的容量分得更廣。]\n"
+                "- FineWeb-Edu is English with little code or maths; GPT-2's wider mix may have spent capacity on other text. :small[FineWeb-Edu 是英文、少程式和數學；GPT-2 的資料較廣，可能把容量分給其他文字。]\n"
                 "- HellaSwag is five years old; parts of it may be in today's web data. :small[HellaSwag 已有五年，部分內容可能已在今天的網路資料裡。]\n"
                 "- The loss wobbles in a repeating pattern, likely because the documents are not shuffled. Shuffle the documents and permute the shards each epoch. "
                 ":small[損失有週期性的起伏，可能因為文件沒有洗牌。每個 epoch 應打亂文件和分片的順序。]\n"
-                "- His other notes: the maximum learning rate could be about 3× higher, and GPT-3 parity needs T = 2048. "
-                ":small[其他提示：最大學習率可再高約 3 倍；要對齊 GPT-3 需 T = 2048。]")
+                "- His other notes: others found a maximum learning rate about 3× higher still works, and a run faithful to GPT-3 uses T = 2048 with B = 32. "
+                ":small[其他提示：有人發現最大學習率高約 3 倍仍可行；要忠於 GPT-3，用 T = 2048、B = 32。]")
     st.code('''streams = {}                                 # one dict per stream: train, val, hella
 for line in open("log.txt"):
     step, stream, value = line.split()       # each line: <step> <stream> <value>
@@ -1990,7 +1990,7 @@ for line in open("log.txt"):
 | Erratum · 勘誤 | Fix · 修正 | In this app · 本程式 |
 |---|---|---|
 | The attention mask buffer was left in after the switch to flash attention. :small[換成 flash attention 後忘了刪除遮罩緩衝區。] | Deleted ([15bba07]({B}/commit/15bba07)). | Not affected: our model computes attention by hand and needs the mask; `flash_attention.py` has none. :small[不受影響：我們的模型手算 attention，需要遮罩。] |
-| Older PyTorch cannot turn uint16 into long. :small[舊版 PyTorch 不能把 uint16 直接轉成 long。] | Convert to int32 in numpy first ([12c1ea8]({B}/commit/12c1ea8)). | Not affected: the loader converts in numpy before making a tensor. :small[不受影響：先用 numpy 轉換。] |
+| Older PyTorch may have trouble turning uint16 into long. :small[舊版 PyTorch 把 uint16 直接轉成 long 時可能出問題。] | Convert to int32 in numpy first ([12c1ea8]({B}/commit/12c1ea8)). | Not affected: the loader converts in numpy before making a tensor. :small[不受影響：先用 numpy 轉換。] |
 | `torch.autocast` wants the device type (`cuda`), not a device (`cuda:3`). :small[autocast 要的是裝置類型，不是裝置。] | Pass `device_type` ([41af0d1]({B}/commit/41af0d1)). | Not affected: the app passes `cpu`, `mps` or `cuda`. :small[不受影響。] |
 | `require_backward_grad_sync` is read in the forward pass too. :small[這個旗標在 forward 也會讀。] | Set it before the forward ([f6d194b]({B}/commit/f6d194b)). | Explained and tested in **7 · Data parallel (DDP)**. :small[見第七個分頁。] |
 """)
@@ -2066,19 +2066,19 @@ with t_notes:
     st.markdown("### Why torch.compile was turned off")
     st.caption("為甚麼關掉 torch.compile")
     chapter(12449, "Why torch.compile was turned off · 為甚麼關掉 torch.compile")
-    st.markdown('**What the video says.** With `torch.compile` on, sampling and the HellaSwag evaluation failed with an error he did not show, so he set `use_compile = False` and this part of the run is slower. The validation loss, at the training shape, still ran.')
-    st.caption('影片：開了 torch.compile，取樣和 HellaSwag 評估會出錯（錯誤訊息沒有展示），所以他設 use_compile = False，這部分因此變慢。和訓練同形狀的驗證損失照樣能跑。')
-    chapter(13125, "He comes back to it in Section 4 · 第四節再談")
+    st.markdown('**What the video says.** At 3:27:29 sampling works only without `torch.compile`; compiled, it fails with an error he does not show, so for now he turns sampling off and keeps compile. At 3:38:45 the final code adds `use_compile`, off by default, because compile also breaks the HellaSwag evaluation; sampling and HellaSwag run only when it is off (3:39:53), and the run is slower. The validation loss, at the training shape, runs either way.')
+    st.caption('影片：3:27:29 時，取樣只能在不編譯時跑；編譯後會出錯（錯誤訊息沒有展示），所以他暫時關掉取樣、保留編譯。3:38:45 時最終程式加入 use_compile，預設關閉，因為編譯也令 HellaSwag 評估出錯；只有關掉編譯時才跑取樣和 HellaSwag（3:39:53），訓練因此變慢。和訓練同形狀的驗證損失，開不開編譯都能跑。')
+    chapter(13125, "use_compile, off by default · use_compile 預設關閉")
     st.markdown('**The released code, checked 2026-12-27.** Not fixed. [`train_gpt2.py`](https://github.com/karpathy/build-nanogpt/blob/master/train_gpt2.py) still has `use_compile = False  # ... TODO fix`, and sampling and HellaSwag still skip when it is on. The file last changed on 2024-06-17. Commit [`4a63e6a`](https://github.com/karpathy/build-nanogpt/commit/4a63e6a) says he was not sure why it failed.')
-    st.caption('已發佈的程式（2026-12-27 查）：沒有修好。train_gpt2.py 仍是 use_compile = False（註解寫 TODO fix），開了編譯就跳過取樣和 HellaSwag。這個檔最後一次修改是 2024-06-17。')
-    st.markdown("**What others found.** Issues and pull requests on the repository, none merged: pad sampling and HellaSwag inputs to the training shape ([#78](https://github.com/karpathy/build-nanogpt/pull/78)); call the model without the DDP wrapper ([#56](https://github.com/karpathy/build-nanogpt/issues/56)); evaluate on rank 0 only and compile with `dynamic=True` ([#99](https://github.com/karpathy/build-nanogpt/pull/99)). A PyTorch report ([#107362](https://github.com/pytorch/pytorch/issues/107362)) shows a DDP-wrapped compiled model failing under `torch.no_grad()`; turning off dynamo's DDP optimizer (`torch._dynamo.config.optimize_ddp = False`) avoided it.")
-    st.caption('其他人的發現（儲存庫上未合併的 issue 和 PR）：把輸入補到訓練時的形狀（#78）；呼叫不經 DDP 包裝的模型（#56）；只在 rank 0 評估並用 dynamic=True 編譯（#99）。PyTorch 的回報（#107362）：DDP 包裝的編譯模型在 torch.no_grad() 下出錯，關掉 dynamo 的 DDP optimizer 就沒事。')
-    st.markdown('**Our test, on this Mac.** CPU, PyTorch 2.1.2, a tiny GPT, 2 processes over gloo, compiled then wrapped in DDP as in the video. Training, validation at the training shape and sampling at new lengths all ran, with the DDP optimizer on or off; an input longer than the model allows failed, as it should. Without DDP, compile built one extra graph for all sampling lengths, and compiled and uncompiled outputs agreed to 1.5e-7. So we could not reproduce it: the failure needs CUDA and the PyTorch of mid-2024.')
-    st.caption('我們在這台 Mac 的測試：CPU、PyTorch 2.1.2、小型 GPT、兩個程序走 gloo，照影片先編譯再包 DDP。訓練、同形狀的驗證、不同長度的取樣都正常，DDP optimizer 開或關都一樣；超過模型長度的輸入如預期出錯。不用 DDP 時，編譯只多建一個圖就涵蓋所有取樣長度，編譯與未編譯的輸出相差 1.5e-7。所以重現不了：這個錯誤要在 CUDA 和 2024 年中的 PyTorch 上才會出現。')
-    st.markdown('**Our guess.** What broke were the calls with shapes training never used (sampling grows one token at a time; HellaSwag endings vary in length), made through the compiled model inside DDP under `torch.no_grad()`. Each new shape makes torch.compile build a new graph, and with DDP that goes through its DDP optimizer, which had bugs at the time (#107362). Validation used the training shape and kept working.')
-    st.caption('我們的推測：出錯的是訓練從沒用過的形狀（取樣每次長一個 token；HellaSwag 結尾長短不一），又是在 torch.no_grad() 下經過 DDP 包裝的編譯模型。新形狀令 torch.compile 重建圖，有 DDP 時要經過它的 DDP optimizer，當時有錯誤（#107362）。驗證用訓練的形狀，所以沒事。')
-    st.markdown('**How to avoid it.** Keep a handle on the uncompiled model and use it for evaluation and sampling. It shares the same weights, so nothing has to be copied. Training stays compiled; sampling and HellaSwag are a small part of the run, so running them uncompiled costs little. Other options: `optimize_ddp = False`, or wrap in DDP first and compile the wrapped model, as PyTorch recommends.')
-    st.caption('避免方法：保留一個未編譯的模型給評估和取樣用。它和編譯版共用同一份權重，不必複製。訓練照樣編譯；取樣和 HellaSwag 只佔一小部分時間，不編譯也花不了多少。其他做法：設 optimize_ddp = False，或照 PyTorch 建議先包 DDP 再編譯。')
+    st.caption('已發佈的程式（2026-12-27 查）：沒有修好。train_gpt2.py 仍是 use_compile = False（註解寫 TODO fix），開了編譯就跳過取樣和 HellaSwag。這個檔最後一次修改是 2024-06-17。提交 4a63e6a 說他不確定為甚麼會出錯。')
+    st.markdown("**What others found.** Issues and pull requests on the repository, none merged: pad sampling and HellaSwag inputs to the training shape ([#78](https://github.com/karpathy/build-nanogpt/pull/78)); call the model without the DDP wrapper ([#56](https://github.com/karpathy/build-nanogpt/issues/56)); evaluate on rank 0 only and compile with `dynamic=True` ([#99](https://github.com/karpathy/build-nanogpt/pull/99)).")
+    st.caption('其他人的發現（儲存庫上未合併的 issue 和 PR）：把輸入補到訓練時的形狀（#78）；呼叫不經 DDP 包裝的模型（#56）；只在 rank 0 評估並用 dynamic=True 編譯（#99）。')
+    st.markdown('**Our test, on this Mac.** CPU, PyTorch 2.1.2, a tiny GPT, 2 processes over gloo, compiled then wrapped in DDP as in the video. Training, validation at the training shape and sampling at new lengths all ran, with the DDP optimizer on or off; an input longer than the model allows failed, as it should. Without DDP, compile built one extra graph for all sampling lengths, and compiled and uncompiled outputs agreed to 1.5e-7. So we could not reproduce it here, and the cause is unknown. We did not test CUDA or the PyTorch of mid-2024.')
+    st.caption('我們在這台 Mac 的測試：CPU、PyTorch 2.1.2、小型 GPT、兩個程序走 gloo，照影片先編譯再包 DDP。訓練、同形狀的驗證、不同長度的取樣都正常，DDP optimizer 開或關都一樣；超過模型長度的輸入如預期出錯。不用 DDP 時，編譯只多建一個圖就涵蓋所有取樣長度，編譯與未編譯的輸出相差 1.5e-7。所以在這裡重現不了，原因未明。我們沒有在 CUDA 或 2024 年中的 PyTorch 上測試。')
+    st.markdown('**Our guess.** What broke were the calls with shapes training never used (sampling grows one token at a time; HellaSwag endings vary in length), made through the compiled model inside DDP under `torch.no_grad()`. Each new shape makes torch.compile build a new graph, and with DDP that goes through its DDP optimizer. This is only a guess: we could not reproduce the failure, so its cause is unknown. Validation used the training shape and kept working.')
+    st.caption('我們的推測：出錯的是訓練從沒用過的形狀（取樣每次長一個 token；HellaSwag 結尾長短不一），又是在 torch.no_grad() 下經過 DDP 包裝的編譯模型。新形狀令 torch.compile 重建圖，有 DDP 時要經過它的 DDP optimizer。這只是推測：我們重現不了，原因未明。驗證用訓練的形狀，所以沒事。')
+    st.markdown('**How to avoid it.** Keep a handle on the uncompiled model and use it for evaluation and sampling. It shares the same weights, so nothing has to be copied. Training stays compiled; sampling and HellaSwag are a small part of the run, so running them uncompiled costs little.')
+    st.caption('避免方法：保留一個未編譯的模型給評估和取樣用。它和編譯版共用同一份權重，不必複製。訓練照樣編譯；取樣和 HellaSwag 只佔一小部分時間，不編譯也花不了多少。')
     st.code('model.to(device)\neager_model = model                      # never compiled; the same weights as below\nif use_compile:\n    model = torch.compile(model)         # training uses this one\nif ddp:\n    model = DDP(model, device_ids=[ddp_local_rank])\n...\nwith torch.no_grad():                    # evaluation and sampling: other shapes\n    logits, loss = eager_model(xgen)     # not model(xgen)', language="python")
     st.markdown("""
 | Step | Note | 筆記 |
