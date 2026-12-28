@@ -44,7 +44,7 @@ assert not re.search(r"^\s*(from|import) transformers", (here / "app.py").read_t
 
 at = AppTest.from_file("app.py", default_timeout=900).run()
 assert not at.exception, at.exception
-assert [t.label for t in at.tabs] == ["1 · Target", "2 · Model", "3 · Sample", "4 · Train", "5 · Optimization", "6 · Training settings", "7 · Data parallel (DDP)", "8 · Data and evaluation", "Recipe · 做法", "Study notes · 筆記"]
+assert [t.label for t in at.tabs] == ["1 · Target", "2 · Model", "3 · Sample", "4 · Train", "5 · Optimization", "6 · Training settings", "7 · Data parallel (DDP)", "8 · Data and evaluation", "9 · Results", "Recipe · 做法", "Study notes · 筆記"]
 # A forward/backward pair repeats together. Clearing, preparing and updating stay outside.
 charts = [[m.value for m in tab.markdown if 'class="training-loop"' in m.value] for tab in at.tabs[3:7]]
 assert list(map(len, charts)) == [1, 1, 2, 1]
@@ -63,17 +63,17 @@ for chart, passes, phase in zip(sum(charts, []), [1, 1, 1, 32, 4],
             assert len(svg.findall("path[@transform]")) == 6
             assert any("Q" in path.get("d") for path in svg.findall("path")), "missing return path"
 intro = next(m.value for m in at.markdown if "Karpathy's lecture" in m.value)
-assert all(s in intro for s in ("Sections 1–3", "A100", "T4")), intro
-assert any("第一至三節" in c.value and "跟著影片" in c.value for c in at.caption)
+assert all(s in intro for s in ("Sections 1–4", "A100", "T4")), intro
+assert any("第一至四節" in c.value and "跟著影片" in c.value for c in at.caption)
 assert all(not re.search("[一-龯]", h.value) for h in [*at.header, *at.subheader])
 assert all(not re.search(r"^#{1,3} .*[一-龯]", m.value, re.M) for m in at.markdown)
 class Joined:  # Section 3's three tabs read in order, as one
     def __init__(self, tabs): self.tabs = tabs
     def __getattr__(self, name): return [x for tab in self.tabs for x in getattr(tab, name)]
 third = Joined(at.tabs[5:8])
-assert [[h.value[:2] for h in tab.subheader] for tab in at.tabs[5:8]] == [["01", "02", "03", "04", "05"], ["06"], ["07", "08", "09"]]
+assert [[h.value[:2] for h in tab.subheader] for tab in at.tabs[5:9]] == [["01", "02", "03", "04", "05"], ["06"], ["07", "08", "09"], ["10", "11", "12", "13"]]
 # Each tab's video links run forward in time, so the steps follow the lecture's order
-for tab in at.tabs[5:8]:
+for tab in at.tabs[5:9]:
     times = [int(t) for c in tab.caption for t in re.findall(r"&t=(\d+)s", c.value)]
     starts = [times[0]] + [t for t in times[1:] if t != 10594]  # G2 looks back to the exit warning shown at 2:56:34
     assert starts == sorted(starts), starts
@@ -118,6 +118,8 @@ data = [m.value for m in at.tabs[7].markdown]  # step 07: the video's datasets, 
 assert any("`sample-10BT`" in v and "WebText" in v for v in data) and any("Checked 2026-12-27" in v and "**Paid data.**" in v for v in data), "dataset tables missing"
 assert any("`val_loader.reset()`" in v for v in data) and any("| `tok/sec` |" in v and "| `val loss` |" in v for v in data), "step 08 reset note or log table missing"
 assert any("val_loader.reset()" in b.value for b in at.tabs[7].code), "step 08 eval code has no reset"
+res = " ".join(m.value for m in at.tabs[8].markdown)  # Section 4: baselines from play.ipynb, the four README errata
+assert all(k in res for k in ("| 3.2924 | 0.2945 |", "| 0.337 |", "15bba07", "12c1ea8", "41af0d1", "f6d194b")), "Section 4 baselines or errata missing"
 assert set().union(*(boxes[i]["where"] for i in (5, 6, 7))) == {r["where"] for r in json.loads((here / "shapes.json").read_text())["rows"] if r["step"].startswith("s3-")}
 assert all(len(boxes[i]) for i in (5, 6, 7)) and set(boxes[8]["where"]).isdisjoint(set().union(*(boxes[i]["where"] for i in (5, 6, 7))))
 schedule = next(d.value for d in third.dataframe if "exponential" in d.value)
@@ -184,8 +186,8 @@ assert micro["w"].iloc[:6].eq(1.).all() and math.isclose(micro["w"].iloc[-1], .9
 paths = next(d.value for d in third.dataframe if "before clip" in d.value)
 assert paths["before clip"].tolist() == [1.25, 1.25, 5., -.25]
 assert paths["updated w"][0] == paths["updated w"][1] < 1 < paths["updated w"][3]
-assert not any("Not yet covered in the tabs" in m.value for m in at.tabs[9].markdown)
-notes = at.tabs[9]
+assert not any("Not yet covered in the tabs" in m.value for m in at.tabs[10].markdown)
+notes = at.tabs[10]
 assert all(any(f"&t={t}s" in c.value for c in notes.caption) for t in (8936, 9014, 12402, 12449, 13125))
 assert any("sample_rng" in m.value for m in notes.markdown) and any("use_compile = False" in m.value for m in notes.markdown), "notes on sample_rng and compile missing"
 assert any("eager_model(xgen)" in b.value for b in notes.code) and any("generator=sample_rng" in b.value for b in notes.code), "notes code missing"

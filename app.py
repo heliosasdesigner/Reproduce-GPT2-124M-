@@ -101,7 +101,7 @@ def weights():
 # ---------------------------------------------------------------------------------------------------- sidebar
 with st.sidebar:
     st.markdown("### Reproduce GPT-2 (124M)")
-    st.caption("Sections 1–3 · 0:00–3:43:05. Section 4 results appear in Recipe.  \n第一至三節。第四節結果見做法分頁。")
+    st.caption("Sections 1–4 · 0:00–4:01:26.  \n第一至四節。")
     if st.button("Load OpenAI's weights", key="load_btn", disabled=bool(st.session_state.get("load"))):
         st.session_state["load"] = True
     st.caption("Loaded ✓" if st.session_state.get("load") else "Not loaded")
@@ -113,9 +113,9 @@ with st.sidebar:
     st.caption(f"PyTorch {torch.__version__} · auto-detected: `{auto}` · comparisons and sampling run on the CPU")
 
 st.title("Let's reproduce GPT-2 (124M)")
-st.markdown(f"In Sections 1–3 of [Karpathy's lecture]({VIDEO}), build GPT-2, sample text, speed up training and check each update. "
+st.markdown(f"In Sections 1–4 of [Karpathy's lecture]({VIDEO}), build GPT-2, sample text, speed up training, check each update and compare the results. "
             "Run the experiments here and compare your results with the recorded A100 and T4 timings.")
-st.caption("跟著影片第一至三節建出 GPT-2、取樣生成文字、加速訓練，並檢查每次更新。你可以在這裡執行實驗，和影片的 A100 及 Colab 的 T4 計時紀錄比較。")
+st.caption("跟著影片第一至四節建出 GPT-2、取樣生成文字、加速訓練、檢查每次更新，並比較結果。你可以在這裡執行實驗，和影片的 A100 及 Colab 的 T4 計時紀錄比較。")
 VALLEY = {"h": [0.02, 4.0], "c": [3.0, 2.0], "w0": [-2.5, -1.0], "steps": 100}  # the study page's examples.json "optim" valley
 
 
@@ -406,7 +406,7 @@ def training_loop(version):
         st.caption("加入梯度累積前，每批裁剪一次，設定當步學習率後再更新。")
 
 
-t_target, t_model, t_sample, t_train, t_speed, t_s3, t_ddp, t_eval, t_recipe, t_notes = st.tabs(["1 · Target", "2 · Model", "3 · Sample", "4 · Train", "5 · Optimization", "6 · Training settings", "7 · Data parallel (DDP)", "8 · Data and evaluation", "Recipe · 做法", "Study notes · 筆記"])
+t_target, t_model, t_sample, t_train, t_speed, t_s3, t_ddp, t_eval, t_results, t_recipe, t_notes = st.tabs(["1 · Target", "2 · Model", "3 · Sample", "4 · Train", "5 · Optimization", "6 · Training settings", "7 · Data parallel (DDP)", "8 · Data and evaluation", "9 · Results", "Recipe · 做法", "Study notes · 筆記"])
 
 # ---------------------------------------------------------------------------------------------------- 1 · Target
 with t_target:
@@ -1821,9 +1821,9 @@ with t_eval:
     st.header("Section 3 · Data and evaluation")
     st.caption("第三節 · 資料與評估")
     st.markdown("In the video's order (3:10:21 – 3:43:05): **07** token shards → **08** validation, sampling and "
-                "checkpoints → **09** HellaSwag scoring, then the long run. Previous: **7 · Data parallel (DDP)**.")
+                "checkpoints → **09** HellaSwag scoring, then the long run. Previous: **7 · Data parallel (DDP)**. Next: **9 · Results**.")
     st.caption("依影片順序（3:10:21 – 3:43:05）：07 分片讀取 → 08 驗證、取樣與存檔 → 09 HellaSwag 評分，然後開始長時間訓練。"
-               "上一個分頁：7 · 資料平行（DDP）。")
+               "上一個分頁：7 · 資料平行（DDP）；下一個分頁：9 · 結果。")
     shape_box({"s3-data", "s3-eval", "s3-hella"}, "every reshape in this tab · 本頁的每個形狀")
 
     st.subheader("07 · Datasets and token shards")
@@ -1924,6 +1924,78 @@ domain; a GPT-2-sized run does not need it.""")
     st.caption("Step 08 runs this scoring rule on invented endings. No benchmark accuracy or long run is claimed. "
                "· 第八步以人造結尾驗算評分規則。尚未量測正式準確率或執行長訓練。")
 
+with t_results:
+    st.header("Section 4 · Results in the morning")
+    st.caption("第四節 · 早上的結果")
+    st.markdown("In the video's order (3:43:05 – 4:01:26): **10** the run and the comparison → **11** checkpoints → "
+                "**12** llm.c and the summary, then **13** the errata Karpathy published after the video. Previous: **8 · Data and evaluation**.")
+    st.caption("依影片順序（3:43:05 – 4:01:26）：10 訓練結果與比較 → 11 檢查點 → 12 llm.c 與總結，最後是 13 影片之後公佈的勘誤。上一個分頁：8 · 資料與評估。")
+    shape_box({"s4"}, "every reshape in this tab · 本頁的每個形狀")
+
+    st.subheader("10 · The run and the comparison")
+    st.caption("訓練結果與比較")
+    chapter(13385, "One epoch, then four · 一個 epoch，然後四個")
+    st.markdown("One epoch of the 10B-token sample is 19,073 steps, about two hours on 8 A100s. Every 250 steps the log gets a validation "
+                "loss and a HellaSwag score, and `play.ipynb` plots them against OpenAI's models. Overnight he ran four epochs, about 40B tokens.")
+    st.caption("10B token 樣本跑一個 epoch 是 19,073 步，在 8 張 A100 上約兩小時。每 250 步紀錄驗證損失和 HellaSwag 分數，"
+               "play.ipynb 把它們和 OpenAI 的模型畫在一起。他晚上再跑了四個 epoch，約 400 億 token。")
+    st.markdown(f"""
+| Model · 模型 | Trained on · 訓練資料 | Validation loss on FineWeb-Edu · 驗證損失 | HellaSwag · 準確率 |
+|---|---|---|---|
+| OpenAI GPT-2 124M | WebText, about 100B tokens by his estimate :small[WebText，他估計約 1,000 億 token] | 3.2924 | 0.2945 |
+| OpenAI GPT-3 Small | 300B tokens | not released :small[權重未公開] | 0.337 |
+| This run, 1 epoch · :small[本次，一個 epoch] | 10B tokens | below 3.2924 :small[低於] | above 0.2945 :small[高於] |
+| This run, 4 epochs · :small[本次，四個 epoch] | 40B tokens | not compared in the video :small[影片沒有比較] | almost 0.337 :small[接近] |
+
+The OpenAI numbers are the baselines in [`play.ipynb`]({B}/blob/master/play.ipynb); the run's are as the video describes them.
+""")
+    st.caption("OpenAI 的數字取自 play.ipynb 的基準值；本次訓練的結果依影片的描述。")
+    st.markdown("**Why it is not a fair race · 為甚麼這不是公平的比較**\n\n"
+                "- The validation loss is on FineWeb-Edu's split, text GPT-2 never trained on. :small[驗證損失用 FineWeb-Edu 的資料，GPT-2 沒有用它訓練。]\n"
+                "- FineWeb-Edu is English with little code or maths; GPT-2 spread its capacity wider. :small[FineWeb-Edu 是英文、少程式和數學；GPT-2 的容量分得更廣。]\n"
+                "- HellaSwag is five years old; parts of it may be in today's web data. :small[HellaSwag 已有五年，部分內容可能已在今天的網路資料裡。]\n"
+                "- The loss wobbles in a repeating pattern, likely because the documents are not shuffled. Shuffle the documents and permute the shards each epoch. "
+                ":small[損失有週期性的起伏，可能因為文件沒有洗牌。每個 epoch 應打亂文件和分片的順序。]\n"
+                "- His other notes: the maximum learning rate could be about 3× higher, and GPT-3 parity needs T = 2048. "
+                ":small[其他提示：最大學習率可再高約 3 倍；要對齊 GPT-3 需 T = 2048。]")
+    st.code('''streams = {}                                 # one dict per stream: train, val, hella
+for line in open("log.txt"):
+    step, stream, value = line.split()       # each line: <step> <stream> <value>
+    streams.setdefault(stream, {})[int(step)] = float(value)''', language="python")
+
+    st.subheader("11 · Checkpoints")
+    st.caption("檢查點")
+    chapter(14036, "Save the model every 5,000 steps · 每 5,000 步存模型")
+    st.markdown("Rank 0 saves every 5,000 steps and at the last step: the model's `state_dict`, its config, the step and the validation loss. "
+                "That is enough to evaluate or sample later. To resume training exactly, also save the optimizer's state (AdamW's m and v), "
+                "the random-number states and each loader's position. See **8 · Data and evaluation**, step 08.")
+    st.caption("rank 0 每 5,000 步及最後一步存檔：模型的 state_dict、設定、步數和驗證損失，足以之後評估或取樣。"
+               "要完全接續訓練，還要存優化器狀態（AdamW 的 m 和 v）、亂數狀態和各載入器的位置。見第八個分頁第 08 步。")
+
+    st.subheader("12 · llm.c and the summary")
+    st.caption("llm.c 與總結")
+    chapter(14181, "The same training in C and CUDA · 用 C 和 CUDA 做同樣的訓練")
+    st.markdown("[llm.c](https://github.com/karpathy/llm.c) trains the same GPT-2 and GPT-3 in raw C and CUDA, with a PyTorch file as its reference. "
+                "Side by side, each on one GPU, it runs at about 223,000 tokens a second against PyTorch's 185,000 and prints the same losses and norms.")
+    st.caption("llm.c 用純 C 和 CUDA 訓練同樣的 GPT-2 和 GPT-3，以一個 PyTorch 檔作參照。兩者並排各用一張 GPU：每秒約 223,000 token，PyTorch 是 185,000，印出的損失和範數相同。")
+    chapter(14379, "Summary · 總結")
+    st.markdown(f"The run matches OpenAI's 124M checkpoints to a large extent. The code is in [build-nanogpt]({B}), one commit per step of the video; "
+                "questions go to its Discussions tab.")
+    st.caption("這次訓練大致追上 OpenAI 的 124M 模型。程式在 build-nanogpt，影片每一步一個 commit；問題可到它的 Discussions 分頁。")
+
+    st.subheader("13 · Errata after the video")
+    st.caption("影片之後的勘誤")
+    st.markdown(f"""Four fixes in the repository's [README]({B}#errata), each a small commit. :small[儲存庫 README 列出四項修正，各是一個小 commit。]
+
+| Erratum · 勘誤 | Fix · 修正 | In this app · 本程式 |
+|---|---|---|
+| The attention mask buffer was left in after the switch to flash attention. :small[換成 flash attention 後忘了刪除遮罩緩衝區。] | Deleted ([15bba07]({B}/commit/15bba07)). | Not affected: our model computes attention by hand and needs the mask; `flash_attention.py` has none. :small[不受影響：我們的模型手算 attention，需要遮罩。] |
+| Older PyTorch cannot turn uint16 into long. :small[舊版 PyTorch 不能把 uint16 直接轉成 long。] | Convert to int32 in numpy first ([12c1ea8]({B}/commit/12c1ea8)). | Not affected: the loader converts in numpy before making a tensor. :small[不受影響：先用 numpy 轉換。] |
+| `torch.autocast` wants the device type (`cuda`), not a device (`cuda:3`). :small[autocast 要的是裝置類型，不是裝置。] | Pass `device_type` ([41af0d1]({B}/commit/41af0d1)). | Not affected: the app passes `cpu`, `mps` or `cuda`. :small[不受影響。] |
+| `require_backward_grad_sync` is read in the forward pass too. :small[這個旗標在 forward 也會讀。] | Set it before the forward ([f6d194b]({B}/commit/f6d194b)). | Explained and tested in **7 · Data parallel (DDP)**. :small[見第七個分頁。] |
+""")
+
+
 # ---------------------------------------------------------------------------------------------------- Recipe
 def recipe_for_display(markdown):
     """The generated recipe pairs each English instruction with a translation after a hard break."""
@@ -2008,7 +2080,6 @@ with t_notes:
     st.markdown('**How to avoid it.** Keep a handle on the uncompiled model and use it for evaluation and sampling. It shares the same weights, so nothing has to be copied. Training stays compiled; sampling and HellaSwag are a small part of the run, so running them uncompiled costs little. Other options: `optimize_ddp = False`, or wrap in DDP first and compile the wrapped model, as PyTorch recommends.')
     st.caption('避免方法：保留一個未編譯的模型給評估和取樣用。它和編譯版共用同一份權重，不必複製。訓練照樣編譯；取樣和 HellaSwag 只佔一小部分時間，不編譯也花不了多少。其他做法：設 optimize_ddp = False，或照 PyTorch 建議先包 DDP 再編譯。')
     st.code('model.to(device)\neager_model = model                      # never compiled; the same weights as below\nif use_compile:\n    model = torch.compile(model)         # training uses this one\nif ddp:\n    model = DDP(model, device_ids=[ddp_local_rank])\n...\nwith torch.no_grad():                    # evaluation and sampling: other shapes\n    logits, loss = eager_model(xgen)     # not model(xgen)', language="python")
-    shape_box({"s4"}, "Section 4 preview · 第四節預覽")
     st.markdown("""
 | Step | Note | 筆記 |
 |---|---|---|

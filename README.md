@@ -6,7 +6,7 @@ Run the parameter counts, weight loading, sampling and first training steps on y
 
 ## What is in it
 
-The app uses English headings and explanations with Traditional Chinese captions. The study tabs cover Sections 1–3 (0:00 – 3:43:05). Recipe also outlines the results in Section 4.
+The app uses English headings and explanations with Traditional Chinese captions. The study tabs cover Sections 1–4 (0:00 – 4:01:26).
 
 | Tab | What you can do |
 |---|---|
@@ -18,6 +18,7 @@ The app uses English headings and explanations with Traditional Chinese captions
 | 6 · Training settings | Section 3 in the video's order, with GPT-3's settings as the reference: AdamW hyperparameters, gradient clipping, the learning-rate schedule (compare cosine, constant, linear and exponential), the skipped batch-size schedule, weight decay and fused AdamW, then gradient accumulation. Run the two MSE examples in order to see why four equal micro-batches need a factor of 1/4. |
 | 7 · Data parallel (DDP) | One process per GPU: launch, splitting the data, averaging gradients, when to synchronize, what rank 0 prints and closing the process group, each with a diagram. |
 | 8 · Data and evaluation | Token shards, validation, sampling and checkpoints, and scoring four endings. Run eight tiny CPU updates and score four invented endings. |
+| 9 · Results | Section 4: the run against OpenAI's GPT-2 and GPT-3 baselines, checkpoints, llm.c, and the four errata published after the video. |
 | Recipe | Follow the steps and checks for all four sections. |
 | Study notes | Review questions and preview the shapes in Section 4. |
 
