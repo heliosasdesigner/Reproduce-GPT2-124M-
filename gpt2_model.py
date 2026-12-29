@@ -17,6 +17,7 @@ class GPTConfig:
     n_head: int = 12
     n_embd: int = 768
     tie: bool = True         # share wte and lm_head (the 1:06:14 change); False = before it
+    flash: bool = False      # Section 2's fused attention kernel (F.scaled_dot_product_attention); train_gpt2.py turns it on
 
 
 class CausalSelfAttention(nn.Module):
@@ -26,7 +27,7 @@ class CausalSelfAttention(nn.Module):
         self.c_attn = nn.Linear(config.n_embd, 3 * config.n_embd)  # q, k, v for all heads in one matmul
         self.c_proj = nn.Linear(config.n_embd, config.n_embd)
         self.c_proj.NANOGPT_SCALE_INIT = 1
-        self.n_head, self.n_embd = config.n_head, config.n_embd
+        self.n_head, self.n_embd, self.flash = config.n_head, config.n_embd, config.flash
         self.register_buffer("bias", torch.tril(torch.ones(config.block_size, config.block_size)).view(1, 1, config.block_size, config.block_size))
 
     def forward(self, x, shapes=None):
@@ -36,10 +37,13 @@ class CausalSelfAttention(nn.Module):
         k = k.view(B, T, self.n_head, C // self.n_head).transpose(1, 2)  # (B, nh, T, hs)
         q = q.view(B, T, self.n_head, C // self.n_head).transpose(1, 2)
         v = v.view(B, T, self.n_head, C // self.n_head).transpose(1, 2)
-        att = (q @ k.transpose(-2, -1)) * (1.0 / math.sqrt(k.size(-1)))
-        att = att.masked_fill(self.bias[:, :, :T, :T] == 0, float("-inf"))
-        att = F.softmax(att, dim=-1)
-        y = att @ v                                                      # (B, nh, T, hs)
+        if self.flash and shapes is None:
+            y = F.scaled_dot_product_attention(q, k, v, is_causal=True)  # same result, never stores the T x T matrix
+        else:
+            att = (q @ k.transpose(-2, -1)) * (1.0 / math.sqrt(k.size(-1)))
+            att = att.masked_fill(self.bias[:, :, :T, :T] == 0, float("-inf"))
+            att = F.softmax(att, dim=-1)
+            y = att @ v                                                  # (B, nh, T, hs)
         y = y.transpose(1, 2).contiguous().view(B, T, C)                 # heads side by side again
         if shapes is not None:
             shapes += [("x", x.shape), ("qkv", qkv.shape), ("q", q.shape), ("att", att.shape), ("y heads", (B, self.n_head, T, C // self.n_head)), ("y", y.shape)]

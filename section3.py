@@ -36,15 +36,15 @@ def clip_pair(a, b):
     return norm.item(), [p.grad.item() for p in params]
 
 
-def get_lr(step, schedule="cosine", warmup=WARMUP, peak=PEAK, floor=FLOOR):
-    """Step counts completed optimizer updates. Setting warmup to zero starts at peak."""
+def get_lr(step, schedule="cosine", warmup=WARMUP, peak=PEAK, floor=FLOOR, steps=STEPS):
+    """Step counts completed optimizer updates. Setting warmup to zero starts at peak. steps: the run's length."""
     if schedule not in ("constant", "linear", "cosine", "exponential"):
         raise ValueError(schedule)
-    if step < 0 or not 0 <= warmup < STEPS or not 0 < floor <= peak:
+    if step < 0 or not 0 <= warmup < steps or not 0 < floor <= peak:
         raise ValueError("Check step, warmup and 0 < floor <= peak.")
     if step < warmup:
         return peak * (step + 1) / warmup
-    t = min(1., (step - warmup) / (STEPS - warmup))
+    t = min(1., (step - warmup) / (steps - warmup))
     if schedule == "constant":
         return peak
     if schedule == "linear":

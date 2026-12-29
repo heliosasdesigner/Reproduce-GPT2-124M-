@@ -65,6 +65,23 @@ python test_app.py
 
 The test asserts the 124,439,808 parameter count. It then renders every tab headlessly, before and after loading the weights. It checks the paper's table against the counts, that every row of `shapes.json` shows in exactly one Shape table, that Adam's weight decay ends near the L2 minimum while AdamW's does not (and that the two match with no decay), times three full-size training steps, checks that our logits match Hugging Face's, and runs a short training and sampling.
 
+### The full run: GPT-2 124M on 10B tokens
+
+These scripts run the video's final training on a rented GPU machine (two GPUs or more), with this repository's model:
+
+- `prep_fineweb.py` downloads FineWeb-Edu `sample-10BT` (14 parquet files, 28.5 GB) one file at a time and writes 100 shards of 100M GPT-2 tokens (about 20 GB; shard 0 is validation).
+- `hellaswag_eval.py --download` fetches the 10,042 HellaSwag validation questions from Hugging Face (`Rowan/hellaswag`). The GitHub copy the video uses is no longer reachable. Given checkpoint files, it scores them afterwards.
+- `train_gpt2.py` trains for 19,073 steps of 524,288 tokens. Compared with the video's final code, it saves resume-safe checkpoints (the optimizer state, each rank's RNG and the loader position as well), compiles only the training step, so validation, HellaSwag and samples still run, and prints a cost guard after 100 steps.
+
+```bash
+python prep_fineweb.py
+python hellaswag_eval.py --download
+torchrun --standalone --nproc_per_node=2 train_gpt2.py --usd-per-gpu-hour 0.80
+torchrun --standalone --nproc_per_node=2 train_gpt2.py --usd-per-gpu-hour 0.80 --resume log/model_05000.pt
+```
+
+`python test_train.py` checks them on the CPU in about 40 seconds. 20 straight steps must give the same losses as 10 steps, a resume and 10 more, on one process and on two. A resume without the optimizer state, or without the loader position, must not. It also checks the cost guard against a worked example, the shard writer and the HellaSwag scoring. CUDA, `torch.compile` and the real data are not covered on the CPU.
+
 ## Downloads at runtime (nothing large is stored here)
 
 - **OpenAI's GPT-2 124M weights**, about 550 MB, from Hugging Face [`openai-community/gpt2`](https://huggingface.co/openai-community/gpt2). They download the first time you press **Load OpenAI's weights**, and Hugging Face keeps them in its own cache (by default `~/.cache/huggingface`). They are never written to this repository.
