@@ -70,9 +70,10 @@ def machine_hours():
     try:
         up = float(open("/proc/uptime").read().split()[0])
         start = int(open("/proc/1/stat").read().rsplit(")", 1)[1].split()[19]) / os.sysconf("SC_CLK_TCK")
-        return (up - start) / 3600
+        hours = (up - start) / 3600
     except (OSError, ValueError, IndexError):
         return None
+    return hours if hours > 0 else None  # a container with its own /proc/uptime gives a negative age
 
 
 def parse(argv=None):
@@ -92,6 +93,7 @@ def parse(argv=None):
     a("--resume"); a("--seed", type=int, default=1337); a("--device")
     a("--usd-per-gpu-hour", type=float); a("--usd-per-gbp", type=float, default=1.28); a("--budget-gbp", type=float, default=20.0)
     a("--setup-hours", type=float, help="machine time before this launch; default: the container's age (Linux), else 1")
+    a("--finish-hours", type=float, default=1.0, help="machine time after training: copying back, destroying, coming back late")
     a("--guard-step", type=int, default=100)
     return ap.parse_args(argv)
 
@@ -262,10 +264,11 @@ def main(argv=None):
             step_secs = sum(steady) / len(steady)
             evals_left = sum(1 for s in range(step + 1, args.max_steps + 1) if s % args.eval_every == 0 or s == args.max_steps)
             hours, usd = projection(step_secs, sum(eval_times) / max(1, len(eval_times)), args.max_steps - step - 1, evals_left,
-                                    (time.time() - born) / 3600, setup_h, world, args.usd_per_gpu_hour)
+                                    (time.time() - born) / 3600, setup_h + args.finish_hours, world, args.usd_per_gpu_hour)
             line = (f"COST GUARD at step {step}: {args.total_batch / step_secs:,.0f} tok/s ({args.total_batch / step_secs / world:,.0f} per GPU), "
-                    f"{step_secs:.2f} s a step; about {hours:.1f} h from renting to the end (incl. {setup_h:.1f} h before this launch), "
-                    f"ends about {time.strftime('%a %H:%M UTC', time.gmtime(born + (hours - setup_h) * 3600))}")
+                    f"{step_secs:.2f} s a step; about {hours:.1f} h from renting to destroying (incl. {setup_h:.1f} h before this launch "
+                    f"and {args.finish_hours:g} h to finish), training ends about "
+                    f"{time.strftime('%a %H:%M UTC', time.gmtime(born + (hours - setup_h - args.finish_hours) * 3600))}")
             if usd is not None:
                 gbp = usd / args.usd_per_gbp
                 line += (f"; on {world} GPU(s) at ${args.usd_per_gpu_hour:.2f}/GPU-h = ${usd:.2f} = £{gbp:.2f}; "

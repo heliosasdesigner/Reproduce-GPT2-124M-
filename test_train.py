@@ -3,6 +3,7 @@
 The main check: 20 straight steps give the same losses as 10 steps, a resume, and 10 more, on one process and on
 two Gloo processes (torchrun). Two planted defects must break it: a resume without the optimizer state, and a resume
 without the loader position."""
+import io
 import os
 import re
 import socket
@@ -10,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from unittest import mock
 
 import numpy as np
 import torch
@@ -128,12 +130,21 @@ def check_guard():
     hours, usd = tg.projection(1.5, 30, 19073, 77, 0.0, 1.0, 2, 0.80)
     assert abs(hours - 9.589) < 1e-3 and abs(usd - 15.34) < 1e-2 and abs(usd / 1.28 - 11.99) < 1e-2, (hours, usd)
     assert tg.projection(1.5, 30, 19073, 77, 0.0, 1.0, 2)[1] is None
+    for uptime, start_ticks, want in (("7300.0 1", 10000, 2.0), ("100.0 1", 36000, None)):  # container age; own /proc/uptime
+        proc = {"/proc/uptime": uptime, "/proc/1/stat": f"1 (odd (name)) S {'0 ' * 18}{start_ticks} 0"}
+        tg.open = lambda path, *a, **k: io.StringIO(proc[path])
+        try:
+            with mock.patch("os.sysconf", return_value=100):
+                got = tg.machine_hours()
+        finally:
+            del tg.open
+        assert got == want, (uptime, got)
     with tempfile.TemporaryDirectory() as d:
         shards(f"{d}/data")
         out = run(f"{d}/data", f"{d}/log", "--budget-gbp", "0")
         lines = [l for l in out.splitlines() if l.startswith("COST GUARD")]
         assert [int(re.search(r"step (\d+)", l).group(1)) for l in lines] == [4], lines  # after 5 steps, then every 1,000
-        assert "OVER the £0 budget" in lines[0] and "at $0.80/GPU-h" in lines[0] and "(incl. 1.0 h before this launch), ends about " in lines[0], lines[0]
+        assert "OVER the £0 budget" in lines[0] and "at $0.80/GPU-h" in lines[0] and "(incl. 1.0 h before this launch and 1 h to finish), training ends about " in lines[0], lines[0]
         assert "within" in [l for l in run(f"{d}/data", f"{d}/log2").splitlines() if l.startswith("COST GUARD")][0]
     print("ok: cost guard: worked example 9.59 h, $15.34, £11.99; prints at step 5, flags a run over budget")
 
