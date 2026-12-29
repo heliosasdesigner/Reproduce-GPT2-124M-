@@ -141,7 +141,8 @@ def check_export():
         assert size < full / 2, (size, full)  # weights only: no AdamW state
         readme = open(f"{d}/hf/README.md").read()
         for want in ("ODC-By) v1.0", "CommonCrawl's Terms of Use", "l8pRSuU81PU", f"| {ck['val_loss']:.4f} |", "0.3012",
-                     "20 steps of 64", "on 1 GPU(s)", "2 layers, 2 heads, 32 wide, vocabulary 64", 'repo = "someone/gpt2-test"'):
+                     "20 steps of 64", "on 1 GPU(s)", "2 layers, 2 heads, 32 wide, vocabulary 64", 'repo = "someone/gpt2-test"',
+                     "holds the\nvalidation loss every 5 steps"):
             assert want in readme, want
         assert open(f"{d}/hf/log.txt").read() == open(f"{d}/log/log.txt").read()
         export_hf.main([f"{d}/log/model_00020.pt", "--out", f"{d}/hf2"])

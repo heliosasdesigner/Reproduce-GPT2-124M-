@@ -29,7 +29,7 @@ def commit():
         return None
 
 
-def card(c, step, batch, gpus, val_loss, hellaswag, code_commit, repo):
+def card(c, step, batch, gpus, val_loss, hellaswag, code_commit, repo, run):
     hella = "not measured" if hellaswag is None else f"{hellaswag:.4f}"
     at = f"at commit `{code_commit}`" if code_commit else "(commit not recorded: the files were copied without git)"
     return f"""---
@@ -55,7 +55,7 @@ A study reproduction of Andrej Karpathy's video [Let's reproduce GPT-2 (124M)]({
 | HellaSwag, 10,042 validation questions | {hella} | 0.2945 |
 
 Code: [{CODE}]({CODE}) {at}; the model is `gpt2_model.py`, the training run `train_gpt2.py`. `log.txt` holds the
-validation loss and HellaSwag every 250 steps and the training loss of every step.
+validation loss{" and HellaSwag" if run["hellaswag"] else ""} every {run["eval_every"]} steps and the training loss of every step.
 
 ## Load
 
@@ -117,7 +117,7 @@ def main(argv=None):
         json.dump(dataclasses.asdict(ck["config"]), f, indent=2)
     shutil.copy(log, os.path.join(args.out, "log.txt"))
     with open(os.path.join(args.out, "README.md"), "w") as f:
-        f.write(card(ck["config"], ck["step"], ck["args"]["total_batch"], len(ck["rng"]), ck["val_loss"], hella, commit(), args.repo))
+        f.write(card(ck["config"], ck["step"], ck["args"]["total_batch"], len(ck["rng"]), ck["val_loss"], hella, commit(), args.repo, ck["args"]))
     print(f"wrote {args.out}: step {ck['step']}, val {ck['val_loss']:.4f}, HellaSwag {hella}")
 
 
