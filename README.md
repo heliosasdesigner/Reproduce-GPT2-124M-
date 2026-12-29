@@ -97,3 +97,18 @@ Python 3.10, torch 2.1.2, transformers 4.49.0, tiktoken 0.6.0, streamlit 1.56.0 
 ## Credits
 
 The lecture and the code it builds are Andrej Karpathy's: [the video](https://www.youtube.com/watch?v=l8pRSuU81PU) and [build-nanogpt](https://github.com/karpathy/build-nanogpt). The weights are OpenAI's GPT-2, as released through Hugging Face. Karpathy's code is used under the MIT License: see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+
+### Sources and licences
+
+Every outside source the app, the training run and the Recipe use, with its licence as the source itself states it (read 2026-12-29).
+
+| Source | What it is used for | Licence |
+|---|---|---|
+| Andrej Karpathy's videos [Let's reproduce GPT-2 (124M)](https://www.youtube.com/watch?v=l8pRSuU81PU) and [Let's build GPT](https://www.youtube.com/watch?v=kCc8FmEb1nY) | what the app teaches, by linked timestamps | linked, not copied |
+| [karpathy/build-nanogpt](https://github.com/karpathy/build-nanogpt) | the model, training, data and HellaSwag code | MIT, as its README states (no LICENSE file); see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) |
+| [karpathy/ng-video-lecture](https://github.com/karpathy/ng-video-lecture) | `zero_gpt.py`, the Recipe's first seven steps | MIT, as its README states (no LICENSE file); see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) |
+| [karpathy/char-rnn](https://github.com/karpathy/char-rnn), Tiny Shakespeare | the text the small models train on, downloaded when the code runs | MIT, as its README states |
+| [openai-community/gpt2](https://huggingface.co/openai-community/gpt2), OpenAI's GPT-2 124M weights | loaded to prove the model right; not in this repository | MIT on the model card; OpenAI's [openai/gpt-2](https://github.com/openai/gpt-2) calls its licence "Modified MIT License" |
+| [HuggingFaceFW/fineweb-edu](https://huggingface.co/datasets/HuggingFaceFW/fineweb-edu), sample-10BT | the 10B training tokens, downloaded on the training machine | ODC-By v1.0, and subject to Common Crawl's Terms of Use |
+| [Rowan/hellaswag](https://huggingface.co/datasets/Rowan/hellaswag) | the 10,042 validation questions, downloaded when the score runs; none is in this repository | no licence on the dataset card; the original rowanz/hellaswag on GitHub has been blocked since 2026-09-14 (HTTP 451, a DMCA notice) |
+| [PyTorch](https://github.com/pytorch/pytorch), [transformers](https://github.com/huggingface/transformers), [huggingface_hub](https://github.com/huggingface/huggingface_hub), [tiktoken](https://github.com/openai/tiktoken) | libraries installed with pip, not copied | PyTorch: BSD-style LICENSE; transformers and huggingface_hub: Apache-2.0; tiktoken: MIT |
