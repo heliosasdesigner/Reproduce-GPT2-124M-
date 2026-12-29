@@ -30,7 +30,7 @@ The Optimization tab also traces autocast operation by operation on your device 
 
 The Section 3 example (tabs 6–8) runs on invented token IDs with a one-block model. Run `python section3.py` to reproduce the trace. Run `python test_section3.py` for the numerical checks and a comparison of one batch against two local Gloo processes. The example uses CPU gradients and makes no estimate of multi-GPU speed or benchmark accuracy.
 
-The **Recipe** tab (`RECIPE.md`) turns all four sections of the video into steps to repeat, on GPT-2 or on another open-weight model, each with how to check it and what usually goes wrong, and ends with Karpathy's checks in one list.
+The **Recipe** tab (`RECIPE.md`) goes from zero to the full run: first a small GPT built a block at a time on a laptop (`zero_gpt.py`), then all four sections of the video as steps to repeat, then the run on rented GPUs, then the same checks on another open-weight model. Each step says how to check it and what usually goes wrong, shows its code where it adds any, and the recipe ends with Karpathy's checks in one list.
 
 The Train tab also opens `optimizer.step()`: torch.optim's own SGD, Adam and AdamW run on a two-weight valley, with each step's gradient, m and v, and a Play button that draws the three paths.
 
@@ -96,4 +96,4 @@ Python 3.10, torch 2.1.2, transformers 4.49.0, tiktoken 0.6.0, streamlit 1.56.0 
 
 ## Credits
 
-The lecture and the code it builds are Andrej Karpathy's: [the video](https://www.youtube.com/watch?v=l8pRSuU81PU) and [build-nanogpt](https://github.com/karpathy/build-nanogpt). The weights are OpenAI's GPT-2, as released through Hugging Face.
+The lecture and the code it builds are Andrej Karpathy's: [the video](https://www.youtube.com/watch?v=l8pRSuU81PU) and [build-nanogpt](https://github.com/karpathy/build-nanogpt). The weights are OpenAI's GPT-2, as released through Hugging Face. Karpathy's code is used under the MIT License: see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
