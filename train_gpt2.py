@@ -221,8 +221,8 @@ def main(argv=None):
                 raw.eval()
                 with torch.autocast(device_type=dtype, dtype=torch.bfloat16):
                     out = generate_topk(raw, idx, max_length=32, seed=42 + rank)
-                for row in out.tolist():
-                    print(f"rank {rank} sample: {enc.decode(row)}")
+                # one write per rank, so the two ranks' lines do not cut into each other in a shared terminal or pipe
+                print("\n".join(f"rank {rank} sample: {enc.decode(row)}" for row in out.tolist()), flush=True)
             if cuda:
                 torch.cuda.synchronize()
             eval_times.append(time.time() - t0)

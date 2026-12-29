@@ -266,7 +266,7 @@ def check_real_vocab():
         assert "2 rank(s) on cpu, 1 micro-step(s) of 1 x 64 per rank" in o, o[:300]
         assert re.search(r"step     0 \| HellaSwag [0-4]/4 = ", o) and re.search(r"step     2 \| HellaSwag [0-4]/4 = ", o), o
         for r in (0, 1):
-            assert sum(l.startswith(f"rank {r} sample: Hello, I'm a language model,") for l in o.splitlines()) == 4
+            assert o.count(f"rank {r} sample: Hello, I'm a language model,") == 4
         assert "COST GUARD at step 0:" in o and sorted(p.name for p in Path(f"{d}/log").glob("model_*.pt")) == ["model_00002.pt"]
         ck = torch.load(f"{d}/log/model_00002.pt", weights_only=False)
         assert ck["model"]["lm_head.weight"].shape == (50304, 64) and ck["step"] == 2
