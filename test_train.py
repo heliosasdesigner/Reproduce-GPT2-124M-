@@ -124,6 +124,31 @@ def check_refusals():
     print("ok: refuses a fresh start over an existing log.txt and a run without CUDA; skips a train shard shorter than one window")
 
 
+def check_export():
+    import export_hf
+    from safetensors.torch import load_model
+    with tempfile.TemporaryDirectory() as d:
+        shards(f"{d}/data")
+        run(f"{d}/data", f"{d}/log", "--keep-every", "20")
+        export_hf.main([f"{d}/log/model_00020.pt", "--out", f"{d}/hf", "--hellaswag", "0.3012", "--repo", "someone/gpt2-test"])
+        ck = torch.load(f"{d}/log/model_00020.pt", map_location="cpu", weights_only=False)
+        trained = GPT(ck["config"]); trained.load_state_dict(ck["model"])
+        back = GPT(GPTConfig(**__import__("json").load(open(f"{d}/hf/config.json"))))
+        load_model(back, f"{d}/hf/model.safetensors")
+        x = torch.randint(0, 64, (2, 16))
+        assert torch.equal(trained(x)[0], back(x)[0]), "exported weights differ"
+        size, full = os.path.getsize(f"{d}/hf/model.safetensors"), os.path.getsize(f"{d}/log/model_00020.pt")
+        assert size < full / 2, (size, full)  # weights only: no AdamW state
+        readme = open(f"{d}/hf/README.md").read()
+        for want in ("ODC-By) v1.0", "CommonCrawl's Terms of Use", "l8pRSuU81PU", f"| {ck['val_loss']:.4f} |", "0.3012",
+                     "20 steps of 64", "on 1 GPU(s)", "2 layers, 2 heads, 32 wide, vocabulary 64", 'repo = "someone/gpt2-test"'):
+            assert want in readme, want
+        assert open(f"{d}/hf/log.txt").read() == open(f"{d}/log/log.txt").read()
+        export_hf.main([f"{d}/log/model_00020.pt", "--out", f"{d}/hf2"])
+        assert "| not measured |" in open(f"{d}/hf2/README.md").read()  # TINY runs without HellaSwag
+    print(f"ok: export: same outputs from model.safetensors + config.json, {size / full:.0%} of the checkpoint; model card filled in")
+
+
 def check_guard():
     # Worked by hand: 1.5 s a step is 524,288 / 1.5 = 349,525 tok/s, 174,763 per GPU. 19,073 steps take 7.947 h,
     # 77 evaluations of 30 s take 0.642 h, plus 1 h setup: 9.589 h on 2 GPUs at $0.80 = $15.34 = £11.99 at $1.28.
@@ -251,6 +276,7 @@ def check_real_vocab():
 if __name__ == "__main__":
     print("torch", torch.__version__)
     check_refusals()
+    check_export()
     check_guard()
     check_compile_shares_weights()
     check_prep()
