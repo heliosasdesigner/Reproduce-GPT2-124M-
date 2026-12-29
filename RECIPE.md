@@ -236,8 +236,8 @@ GPT-2 124M 是同一個設計，只是更大：12 個區塊、12 個頭、每個
 **Check · 檢查**: You can say which line of this file each GPT-2 name replaces.\
 你說得出 GPT-2 的每個名稱取代這個檔案的哪一行。
 
-**Watch out · 小心**: Do not train the GPT-2 size on a laptop: Section 1 proves the model on OpenAI's weights first, and training starts on a GPU in Section 2.\
-不要在筆電上訓練 GPT-2 的大小：第 1 部分先用 OpenAI 的權重證明模型正確，訓練在第 2 部分才開始，用 GPU。
+**Watch out · 小心**: Do not run the full training on a laptop: Section 1 checks the model against OpenAI's weights and on one small batch; the full run needs a GPU (Section 2 on).\
+不要在筆電上跑完整的訓練：第 1 部分用 OpenAI 的權重和一小批資料檢查模型；完整的訓練要用 GPU（第 2 部分起）。
 
 ```python
 # Nothing new to run: this is a GPT. GPT-2 is the same design, bigger, with OpenAI's names, so its weights load by name (Section 1).
@@ -609,8 +609,8 @@ torchrun --standalone --nproc_per_node=2 train_gpt2.py --usd-per-gpu-hour 0.80 2
 
 Beyond the video: our own run on rented GPUs (Vast.ai, 2 × A100 80 GB) · 影片之外：我們自己在租來的 GPU 上的訓練（Vast.ai，2 × A100 80 GB）
 
-**Do · 做**: After the last step is saved, `export_hf.py` writes the weights alone (`model.safetensors`, 0.548 GB), `config.json`, `log.txt` and a model card. `hf upload --private` sends them to your own Hugging Face repo, and its sha256 must match the local one. Copy only `log.txt` to your laptop. Then destroy the instance (a stopped instance still bills its disk) and check on the billing page that the charges stopped.\
-最後一步存好之後，`export_hf.py` 只寫出權重（`model.safetensors`，0.548 GB）、`config.json`、`log.txt` 和一份 model card。`hf upload --private` 把它們傳到你自己的 Hugging Face repo，那邊的 sha256 必須和本機的相同。筆電上只拿回 `log.txt`。然後銷毀（Destroy）機器（只是停止的機器仍會收磁碟的錢），並在帳單頁確認不再扣款。
+**Do · 做**: After the last step is saved, `export_hf.py` writes the model without the optimizer (`model.safetensors`, 0.548 GB), `config.json`, `log.txt` and a model card. `hf upload --private` sends them to your own Hugging Face repo, and its sha256 must match the local one. Copy only `log.txt` to your laptop. Then destroy the instance (a stopped instance still bills its disk) and check on the billing page that the charges stopped.\
+最後一步存好之後，`export_hf.py` 寫出不含優化器的模型（`model.safetensors`，0.548 GB）、`config.json`、`log.txt` 和一份 model card。`hf upload --private` 把它們傳到你自己的 Hugging Face repo，那邊的 sha256 必須和本機的相同。筆電上只拿回 `log.txt`。然後銷毀（Destroy）機器（只是停止的機器仍會收磁碟的錢），並在帳單頁確認不再扣款。
 
 **Check · 檢查**: The repo shows four files and a Private badge; after Destroy the instance is gone from the console and the balance stops falling.\
 repo 有四個檔案和 Private 標記；Destroy 之後，機器從主控台消失，餘額不再減少。
